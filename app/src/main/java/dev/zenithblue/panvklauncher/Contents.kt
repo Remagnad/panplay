@@ -192,7 +192,7 @@ object ContentManager {
                 "lib/libGLESv2.so.2",
                 "lib/libGLESv1_CM.so.1",
                 "lib/dri/zink_dri.so"
-            ).all { File(c.dir, it).isFile },
+            ).all { File(c.dir, it).isFile }
             "MangoHud" -> File(c.dir, "lib/libMangoHud.so").isFile
             else -> true
         }
