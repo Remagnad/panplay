@@ -57,7 +57,7 @@ jobs:
             libxcb1-dev libxcb-randr0-dev libxcb-dri3-dev libxcb-present-dev \
             libxcb-shm0-dev libxcb-sync-dev libxcb-xfixes0-dev libxcb-glx0-dev libxcb-dri2-0-dev \
             libx11-dev libx11-xcb-dev libxshmfence-dev libxrandr-dev libxfixes-dev \
-            libxext-dev libxxf86vm-dev libgl-dev mesa-common-dev x11proto-dev
+            libxext-dev libxxf86vm-dev libgl-dev mesa-common-dev x11proto-dev libxkbcommon-dev
           sdkmanager --install \
             "platforms;android-36" \
             "build-tools;36.0.0" \
@@ -178,6 +178,33 @@ jobs:
           done
           echo "Verified Mesa Zink EGL/GLES and Zink driver inside WCP"
 
+      - name: Build MangoHud Vulkan overlay
+        run: |
+          # Reuse the pinned Meson/Python environment created for Mesa Zink.
+          export PATH="$BUILD_DIR/meson-venv/bin:$PATH"
+          WCP="$COMPONENTS_DIR/MangoHud-0.8.4-1.wcp"
+          WCP_SHA="$WCP.sha256"
+          cached=false
+          if [ -s "$WCP" ] && [ -s "$WCP_SHA" ]; then
+            expected="$(awk '{print $1}' "$WCP_SHA")"
+            actual="$(sha256sum "$WCP" | awk '{print $1}')"
+            [ "$expected" = "$actual" ] && cached=true
+          fi
+          if [ "$cached" != true ]; then
+            OUT="$COMPONENTS_DIR" WORK="$BUILD_DIR/mangohud" JOBS="$BUILD_JOBS" \
+            NDK="$ANDROID_HOME/ndk/29.0.14206865" \
+              sh scripts/build-mangohud.sh
+          else
+            echo "Using cached, checksum-verified MangoHud WCP"
+          fi
+          test -s "$WCP"
+          zstd -dc "$WCP" | tar -tf - > "$BUILD_DIR/mangohud-contents.txt"
+          grep -Fxq "./lib/libMangoHud.so" "$BUILD_DIR/mangohud-contents.txt" || {
+            echo "MangoHud WCP is missing ./lib/libMangoHud.so" >&2
+            exit 1
+          }
+          echo "Verified MangoHud Vulkan overlay library inside WCP"
+
       - name: Pin generated component checksums
         run: |
           python3 - "$COMPONENTS_DIR" <<'PY'
@@ -187,6 +214,7 @@ jobs:
           generated = [
               "box64-0.4.5-2f47bdf.wcp",
               "Mesa-Zink-26.2.4-1.wcp",
+              "MangoHud-0.8.4-1.wcp",
           ]
           for name in generated:
               component = next(c for c in manifest["components"] if c["file"] == name)
@@ -250,6 +278,7 @@ jobs:
               "assets/components/PulseAudio-17.0-2.wcp",
               "assets/components/ALSA-1.2.16.1-2.wcp",
               "assets/components/Mesa-Zink-26.2.4-1.wcp",
+              "assets/components/MangoHud-0.8.4-1.wcp",
               "assets/deps/wow64/wowbox64.dll",
           ]
           missing = [n for n in expected if n not in names]
