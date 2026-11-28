@@ -38,6 +38,8 @@ public class TouchpadView extends View {
     private final XServer xServer;
     private Runnable fourFingersTapCallback;
     private final float[] xform = XForm.getInstance();
+    // Absolute mode keeps the cursor under the finger; trackpad mode moves it by finger deltas.
+    private boolean absoluteTouchMode = true;
     private int xformOuterWidth = -1;
     private int xformOuterHeight = -1;
     private boolean xformFullscreen;
@@ -45,6 +47,8 @@ public class TouchpadView extends View {
     public TouchpadView(Context context, XServer xServer) {
         super(context);
         this.xServer = xServer;
+        absoluteTouchMode = "absolute".equals(context.getSharedPreferences("touch_input", Context.MODE_PRIVATE)
+            .getString("mode", "absolute"));
         setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setBackground(createTransparentBg());
         setClickable(true);
@@ -157,7 +161,7 @@ public class TouchpadView extends View {
                 fingers[pointerId] = new Finger(event.getX(actionIndex), event.getY(actionIndex));
                 numFingers++;
                 Finger finger = fingers[pointerId];
-                if (numFingers == 1 && !isPointerCaptured()) movePointerToTouch(finger);
+                if (absoluteTouchMode && numFingers == 1 && !isPointerCaptured()) movePointerToTouch(finger);
                 XLog.log("touchpad down raw=" + event.getX(actionIndex) + "," + event.getY(actionIndex) +
                     " mapped=" + finger.x + "," + finger.y + " pointer=" + xServer.pointer.getX() + "," +
                     xServer.pointer.getY() + " view=" + getWidth() + "x" + getHeight() +
@@ -192,7 +196,7 @@ public class TouchpadView extends View {
                 }
                 if (fingers[pointerId] != null) {
                     fingers[pointerId].update(event.getX(actionIndex), event.getY(actionIndex));
-                    if (numFingers == 1 && !isPointerCaptured()) movePointerToTouch(fingers[pointerId]);
+                    if (absoluteTouchMode && numFingers == 1 && !isPointerCaptured()) movePointerToTouch(fingers[pointerId]);
                     XLog.log("touchpad up raw=" + event.getX(actionIndex) + "," + event.getY(actionIndex) +
                         " mapped=" + fingers[pointerId].x + "," + fingers[pointerId].y +
                         " pointer=" + xServer.pointer.getX() + "," + xServer.pointer.getY() +
@@ -266,7 +270,7 @@ public class TouchpadView extends View {
         }
 
         if (!scrolling && numFingers <= 2 && !skipPointerMove) {
-            if (numFingers == 1 && !isPointerCaptured()) {
+            if (absoluteTouchMode && numFingers == 1 && !isPointerCaptured()) {
                 // Touchscreen semantics: keep the cursor under the finger, not at a
                 // trackpad-relative offset from wherever the pointer happened to start.
                 movePointerToTouch(finger1);
@@ -336,6 +340,15 @@ public class TouchpadView extends View {
                 fingerPointerButtonRight = null;
             }, 30);
         }
+    }
+
+    /** Changes the touchscreen behavior live; the caller persists the global preference. */
+    public void setTouchMode(String mode) {
+        absoluteTouchMode = "absolute".equals(mode);
+    }
+
+    public boolean isAbsoluteTouchMode() {
+        return absoluteTouchMode;
     }
 
     public void setSensitivity(float sensitivity) {
