@@ -270,6 +270,16 @@ fun SettingsScreen(
             SettingsCard {
                 SwitchRow("DXVK", "Direct3D 8/9/10/11 to Vulkan", isDxvkEnabled, onToggleDxvk)
                 SwitchRow("vkd3d-proton", "Direct3D 12 to Vulkan (needs DXVK on)", isVkd3dEnabled, onToggleVkd3d)
+                var mangoHudOpen by remember { mutableStateOf(false) }
+                OutlinedButton(onClick = { mangoHudOpen = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("MangoHud…")
+                }
+                if (mangoHudOpen) MangoHudPage(null, null) { mangoHudOpen = false }
+                Text(
+                    "MangoHud measures FPS and frame time at the Vulkan layer, including OpenGL games rendered through Zink. The bundled RC3 driver does not expose PanVK GPU-load/VRAM telemetry; use FPS and frame-time metrics for now.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Text(
                     "Enabling DXVK is not a game compatibility result. ARM64EC smoke tests do not validate x86/i686 WOW64 games; 32-bit staging can fail on Mali kbase SAME_VA.",
                     style = MaterialTheme.typography.bodySmall,
