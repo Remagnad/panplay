@@ -73,6 +73,7 @@ class XServerActivity : ComponentActivity() {
     private var xView: XServerView? = null
     private var overlay: GamepadOverlayView? = null
     private var menuOpen by mutableStateOf(false)
+    private var touchMode by mutableStateOf(TouchInputPrefs.ABSOLUTE)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -86,6 +87,8 @@ class XServerActivity : ComponentActivity() {
         val view = XServerView(this, xs)
         xs.setRenderer(view.renderer)
         val pad = TouchpadView(this, xs)
+        touchMode = TouchInputPrefs.get(this)
+        pad.setTouchMode(touchMode)
         val overlay = GamepadOverlayView(this)
         // Touch overlay collapses to a SHOW button when a hardware pad is attached; four-finger tap toggles.
         overlay.hidden = GamepadBridge.physicalConnected()
@@ -121,6 +124,12 @@ class XServerActivity : ComponentActivity() {
             setContent {
                 if (menuOpen) PanvkTheme(mode = UiPrefs.theme(this@XServerActivity), dynamic = UiPrefs.dynamic(this@XServerActivity)) {
                     InGameMenu(
+                        touchMode = touchMode,
+                        onTouchModeChanged = { mode ->
+                            touchMode = mode
+                            TouchInputPrefs.set(this@XServerActivity, mode)
+                            pad.setTouchMode(mode)
+                        },
                         onControlsChanged = { overlay.invalidate() },
                         onStop = { stopGame() },
                         onDismiss = { menuOpen = false; pad.requestFocus() }
@@ -219,7 +228,13 @@ class XServerActivity : ComponentActivity() {
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
 @Composable
-private fun InGameMenu(onControlsChanged: () -> Unit, onStop: () -> Unit, onDismiss: () -> Unit) {
+private fun InGameMenu(
+    touchMode: String,
+    onTouchModeChanged: (String) -> Unit,
+    onControlsChanged: () -> Unit,
+    onStop: () -> Unit,
+    onDismiss: () -> Unit
+) {
     val ctx = LocalContext.current
     val id = GameSession.shortcutId
     var rev by remember { mutableStateOf(0) }
@@ -309,6 +324,33 @@ private fun InGameMenu(onControlsChanged: () -> Unit, onStop: () -> Unit, onDism
                             Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp)
                         )
                     }
+                    HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+                    Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Touch input", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (touchMode == TouchInputPrefs.TRACKPAD)
+                                "Trackpad: drag to move the cursor relative to its current position."
+                            else "Absolute: the cursor follows the point directly under your finger.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant
+                        )
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            val modes = listOf(
+                                TouchInputPrefs.TRACKPAD to "Trackpad",
+                                TouchInputPrefs.ABSOLUTE to "Absolute"
+                            )
+                            modes.forEachIndexed { index, (value, label) ->
+                                SegmentedButton(
+                                    selected = touchMode == value,
+                                    onClick = { onTouchModeChanged(value) },
+                                    shape = SegmentedButtonDefaults.itemShape(index, modes.size),
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) { Text(label) }
+                            }
+                        }
+                    }
+                    HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+
                     // libpadshim is LD_PRELOADed at launch only when the config then used the Xbox pad.
                     if (cfg.usesPad && !GamepadBridge.padLoaded) {
                         Text("Restart the game to apply gamepad changes.", style = MaterialTheme.typography.bodySmall, color = cs.error, modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
