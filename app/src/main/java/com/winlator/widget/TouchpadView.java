@@ -193,7 +193,7 @@ public class TouchpadView extends View {
                     XLog.log("touchpad up raw=" + event.getX(actionIndex) + "," + event.getY(actionIndex) +
                         " mapped=" + fingers[pointerId].x + "," + fingers[pointerId].y +
                         " pointer=" + xServer.pointer.getX() + "," + xServer.pointer.getY() +
-                        " travel=" + fingers[pointerId].travelDistance() + " tap=" + fingers[pointerId].isTap() +
+                        " travel=" + fingers[pointerId].travelDistance() + " ageMs=" + (System.currentTimeMillis() - fingers[pointerId].touchTime) +
                         " heldPointers=" + numFingers);
                     handleFingerUp(fingers[pointerId]);
                     fingers[pointerId] = null;
