@@ -460,7 +460,7 @@ object ContainerManager {
         // MangoHud is an implicit Vulkan layer. This also sees OpenGL games when Wine's
         // EGL backend uses Mesa Zink, because Zink submits its rendering through Vulkan.
         if (extra?.containsKey("DISPLAY") == true) {
-            envMap.putAll(MangoHudSettings.env(ctx, launchOpts.get()?.gameId, containerDir))
+            envMap.putAll(MangoHudSettings.env(ctx, null, containerDir))
         }
         // OpenGL for Wine: use Mesa's EGL backend and Zink (OpenGL on Vulkan/PanVK).
         // Keep imagefs libraries first for shared dependencies; Mesa's own EGL and Gallium driver come last.
