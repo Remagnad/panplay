@@ -457,6 +457,11 @@ object ContainerManager {
         // Per-game shortcut env wins over defaults (but not DISPLAY / display plumbing above).
         launchOpts.get()?.env?.forEach { (k, v) -> if (k != "DISPLAY" && k != "DXVK_HUD") envMap[k] = v }
         envMap.remove(EXTRA_DLL_OVERRIDES)?.let { envMap["WINEDLLOVERRIDES"] = envMap["WINEDLLOVERRIDES"] + it }
+        // MangoHud is an implicit Vulkan layer. This also sees OpenGL games when Wine's
+        // EGL backend uses Mesa Zink, because Zink submits its rendering through Vulkan.
+        if (extra?.containsKey("DISPLAY") == true) {
+            envMap.putAll(MangoHudSettings.env(ctx, launchOpts.get()?.gameId, containerDir))
+        }
         // OpenGL for Wine: use Mesa's EGL backend and Zink (OpenGL on Vulkan/PanVK).
         // Keep imagefs libraries first for shared dependencies; Mesa's own EGL and Gallium driver come last.
         val mesaZink = ContentManager.current(ctx, "Mesa-Zink")
