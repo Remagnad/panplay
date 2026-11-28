@@ -147,6 +147,16 @@ object ContentManager {
             versionName = "26.2.4-1",
             note = "OpenGL for Wine games on top of PanVK",
             asset = "components/Mesa-Zink-26.2.4-1.wcp"
+        ),
+        CatalogEntry(
+            type = "MangoHud",
+            name = "MangoHud 0.8.4 Vulkan overlay layer, aarch64 bionic (built from source)",
+            url = "",
+            sha256 = null,
+            title = "MangoHud",
+            versionName = "0.8.4-1",
+            note = "FPS, frame time, CPU and memory overlay for Vulkan, DXVK, vkd3d and OpenGL through Zink",
+            asset = "components/MangoHud-0.8.4-1.wcp"
         )
     )
 
@@ -182,7 +192,8 @@ object ContentManager {
                 "lib/libGLESv2.so.2",
                 "lib/libGLESv1_CM.so.1",
                 "lib/dri/zink_dri.so"
-            ).all { File(c.dir, it).isFile }
+            ).all { File(c.dir, it).isFile },
+            "MangoHud" -> File(c.dir, "lib/libMangoHud.so").isFile
             else -> true
         }
         if (!base) return false
