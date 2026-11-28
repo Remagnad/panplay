@@ -37,3 +37,10 @@
 
 - **Build #47 (28/11/2026):** as dependências `Meson 1.4.2`, `packaging 24.2` e `Mako 1.3.10` foram instaladas e detectadas no virtualenv. A configuração do Mesa avançou até a próxima verificação e parou porque faltava `PyYAML` (`yaml`), também no Python isolado. Os outros componentes continuaram passando; não houve APK.
 - **Correção seguinte:** instalar `PyYAML==6.0.2` no mesmo virtualenv e verificar `import yaml` junto com Mako e packaging.
+
+
+## Correção do clique X11
+
+- **Problema encontrado:** `InputDeviceManager.onPointerButtonRelease()` construía a máscara de seleção com `createPointerEventMask()` (POINTER_MOTION / BUTTON_MOTION) e usava essa máscara para localizar o listener e despachar `ButtonRelease`. Clientes que selecionavam os eventos normais de botão, mas não movimento, não recebiam a soltura; o jogo via um pressionamento incompleto e não reconhecia o clique. O campo `state` de `ButtonPress` também recebia uma máscara de movimento em vez do estado real dos modificadores/botões.
+- **Correção aplicada:** selecionar e despachar `ButtonRelease` por `Event.BUTTON_RELEASE`; construir `state` de ButtonPress com `getKeyButMask()` removendo o botão recém-pressionado e o estado de ButtonRelease com o botão ainda pressionado (estado anterior à soltura).
+- O problema é independente da compilação Mesa Zink/OpenGL. Ainda precisa ser validado no aparelho e pelo build Android completo.
