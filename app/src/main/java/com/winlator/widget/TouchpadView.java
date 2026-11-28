@@ -157,10 +157,12 @@ public class TouchpadView extends View {
                 fingers[pointerId] = new Finger(event.getX(actionIndex), event.getY(actionIndex));
                 numFingers++;
                 Finger finger = fingers[pointerId];
+                if (numFingers == 1 && !isPointerCaptured()) movePointerToTouch(finger);
                 XLog.log("touchpad down raw=" + event.getX(actionIndex) + "," + event.getY(actionIndex) +
                     " mapped=" + finger.x + "," + finger.y + " pointer=" + xServer.pointer.getX() + "," +
                     xServer.pointer.getY() + " view=" + getWidth() + "x" + getHeight() +
-                    " xform=" + java.util.Arrays.toString(xform) + " fullscreen=" + xformFullscreen);
+                    " xform=" + java.util.Arrays.toString(xform) + " fullscreen=" + xformFullscreen +
+                    " captured=" + isPointerCaptured());
                 break;
             case MotionEvent.ACTION_MOVE:
                 if (event.isFromSource(InputDevice.SOURCE_MOUSE)) injectMouseMove(event.getX(), event.getY());
@@ -190,6 +192,7 @@ public class TouchpadView extends View {
                 }
                 if (fingers[pointerId] != null) {
                     fingers[pointerId].update(event.getX(actionIndex), event.getY(actionIndex));
+                    if (numFingers == 1 && !isPointerCaptured()) movePointerToTouch(fingers[pointerId]);
                     XLog.log("touchpad up raw=" + event.getX(actionIndex) + "," + event.getY(actionIndex) +
                         " mapped=" + fingers[pointerId].x + "," + fingers[pointerId].y +
                         " pointer=" + xServer.pointer.getX() + "," + xServer.pointer.getY() +
@@ -263,15 +266,37 @@ public class TouchpadView extends View {
         }
 
         if (!scrolling && numFingers <= 2 && !skipPointerMove) {
-            int dx = finger1.deltaX();
-            int dy = finger1.deltaY();
-
-            if (xServer.isRelativeMouseMovement()) {
-                WinHandler winHandler = xServer.getWinHandler();
-                winHandler.mouseEvent(MouseEventFlags.MOVE, dx, dy, 0);
+            if (numFingers == 1 && !isPointerCaptured()) {
+                // Touchscreen semantics: keep the cursor under the finger, not at a
+                // trackpad-relative offset from wherever the pointer happened to start.
+                movePointerToTouch(finger1);
             }
-            else xServer.injectPointerMoveDelta(dx, dy);
+            else {
+                int dx = finger1.deltaX();
+                int dy = finger1.deltaY();
+
+                if (xServer.isRelativeMouseMovement()) {
+                    WinHandler winHandler = xServer.getWinHandler();
+                    winHandler.mouseEvent(MouseEventFlags.MOVE, dx, dy, 0);
+                }
+                else xServer.injectPointerMoveDelta(dx, dy);
+            }
         }
+    }
+
+    // A recent client WarpPointer means the game is holding/recentering the cursor (mouse-look).
+    // Outside that mode, touchscreen coordinates are absolute rather than trackpad-relative.
+    private boolean isPointerCaptured() {
+        return xServer.isRelativeMouseMovement() ||
+            android.os.SystemClock.uptimeMillis() - xServer.lastWarpMs < 300;
+    }
+
+    private void movePointerToTouch(Finger finger) {
+        int x = Mathf.clamp(finger.x, 0, xServer.screenInfo.width - 1);
+        int y = Mathf.clamp(finger.y, 0, xServer.screenInfo.height - 1);
+        xServer.injectPointerMove(x, y);
+        XLog.log("touchscreen absolute pointer=" + x + "," + y +
+            " captured=" + isPointerCaptured());
     }
 
     private Finger findSecondFinger(Finger finger) {
