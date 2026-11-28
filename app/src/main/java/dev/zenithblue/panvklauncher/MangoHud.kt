@@ -158,7 +158,11 @@ object MangoHudSettings {
     // The MangoHud build also forces the switches among them off (runtimes/mangohud/android-bionic.patch).
     private const val NO_GPU = "Not available on this device: Android blocks the Mali GPU clock and sensor files for apps"
     val NOT_AVAILABLE: Map<String, String> = buildMap {
-        // GPU load and VRAM come from PanVK itself (PANVK_GPU_STATS, see env()); the rest has no source.
+        // The bundled PanVK RC3 does not export PANVK_GPU_STATS; hide these metrics until a compatible driver is bundled.
+        listOf("gpu_stats", "vram", "proc_vram").forEach {
+            put(it, "Not available with bundled PanVK RC3: driver does not export PANVK_GPU_STATS")
+        }
+        // GPU clocks and sensors are blocked by Android; the rest of these values have no readable source.
         listOf("gpu_temp", "gpu_junction_temp", "gpu_mem_temp", "gpu_core_clock", "gpu_mem_clock", "gpu_power",
             "gpu_power_limit", "gpu_fan", "gpu_voltage", "gpu_efficiency", "gpu_list", "pci_dev", "throttling_status",
             "throttling_status_graph").forEach { put(it, NO_GPU) }
@@ -321,7 +325,7 @@ fun MangoHudPage(gameId: String?, gameName: String?, onDismiss: () -> Unit) {
                                 own = it
                                 if (it) update(cfg) else { MangoHudSettings.clear(ctx, gameId!!); cfg = MangoHudSettings.effective(ctx, null) }
                             }
-                            MhSwitch("MangoHud", "Vulkan overlay: FPS, frame time, CPU, RAM, battery. Shown at top-right by default so it does not cover the DXVK HUD. CPU load is the game's share of all cores.", cfg.enabled, own) {
+                            MhSwitch("MangoHud", "FPS, frame time, CPU, RAM and battery. GPU load/VRAM require driver support and are unavailable with the bundled PanVK RC3.", cfg.enabled, own) {
                                 update(cfg.copy(enabled = it))
                             }
                             if (!installed) Text("MangoHud is not installed. Install it in Components.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
