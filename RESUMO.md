@@ -39,8 +39,18 @@
 - **Correção seguinte:** instalar `PyYAML==6.0.2` no mesmo virtualenv e verificar `import yaml` junto com Mako e packaging.
 
 
-## Correção do clique X11
+## Ajuste separado do protocolo de botão X11 (não era a causa relatada)
 
 - **Problema encontrado:** `InputDeviceManager.onPointerButtonRelease()` construía a máscara de seleção com `createPointerEventMask()` (POINTER_MOTION / BUTTON_MOTION) e usava essa máscara para localizar o listener e despachar `ButtonRelease`. Clientes que selecionavam os eventos normais de botão, mas não movimento, não recebiam a soltura; o jogo via um pressionamento incompleto e não reconhecia o clique. O campo `state` de `ButtonPress` também recebia uma máscara de movimento em vez do estado real dos modificadores/botões.
 - **Correção aplicada:** selecionar e despachar `ButtonRelease` por `Event.BUTTON_RELEASE`; construir `state` de ButtonPress com `getKeyButMask()` removendo o botão recém-pressionado e o estado de ButtonRelease com o botão ainda pressionado (estado anterior à soltura).
 - O problema é independente da compilação Mesa Zink/OpenGL. Ainda precisa ser validado no aparelho e pelo build Android completo.
+
+
+## Alinhamento da imagem com o cursor/toque
+
+- **Esclarecimento do usuário (28/11/2026):** o clique funciona; o defeito real é espacial: o jogo aparece deslocado na tela e a posição do cursor/entrada não coincide com a posição visual. Portanto, o bug de máscara de `ButtonRelease` acima é uma correção separada de protocolo X11, não a causa principal descrita pelo usuário.
+- **Causa concreta no mapeamento:** `TouchpadView.updateXform()` compunha translação antes da escala. Como `XForm.multiply` aplica a transformação da direita primeiro, isso gerava `screen / aspect - offset`, mas a inversa do viewport centralizado precisa ser `(screen - offset) / aspect`. O erro fica evidente quando o viewport tem barras/offsets para centralizar.
+- **Correção:** `ViewTransformation.makeInputTransform()` agora gera diretamente a matriz inversa que corresponde ao desenho: modo ajustado subtrai as margens antes de escalar; modo fullscreen usa escalas independentes X/Y porque o renderer preenche a superfície sem letterbox. `TouchpadView` atualiza a transformação quando o tamanho muda ou quando fullscreen alterna.
+- **Segundo problema corrigido:** `GLRenderer.onSurfaceChanged()` recalculava o retângulo, mas não marcava `viewportNeedsUpdate`; depois de mudanças de tamanho/insets (por exemplo, esconder as barras do Android), o GL podia manter o viewport antigo enquanto o TouchpadView já usava dimensões novas. Agora o próximo frame refaz o viewport.
+- Adicionados testes JVM para offsets verticais, offsets horizontais/letterboxing e fullscreen com escalas por eixo.
+- **Validação pendente:** o build Android precisa passar e o novo APK precisa ser testado no tablet. Se a imagem continuar fora do centro após esse ajuste, coletar a árvore X11/retângulo do renderer para distinguir janela do jogo posicionada fora do centro de viewport Android incorreto.
