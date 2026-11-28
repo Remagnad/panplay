@@ -1,5 +1,5 @@
 {
-  "comment": "Archives packed into the APK as assets/components/<file> (stored, not recompressed) and unpacked on first start. Gradle (bundleComponents) copies them from -PcomponentsDir (default /var/tmp/panvk/components) and fails on any sha256 mismatch. Fetched: scripts/fetch-launcher-components.sh. Built: scripts/build-fex-windows.sh, scripts/build-dxvk.sh, scripts/build-box64-wow64.sh, scripts/build-audio.sh, scripts/build-mesa-zink.sh (pins in scripts/components.env). -PbundleComponents=false builds a download-only APK.",
+  "comment": "Archives packed into the APK as assets/components/<file> (stored, not recompressed) and unpacked on first start. Gradle (bundleComponents) copies them from -PcomponentsDir (default /var/tmp/panvk/components) and fails on any sha256 mismatch. Fetched: scripts/fetch-launcher-components.sh. Built: scripts/build-fex-windows.sh, scripts/build-dxvk.sh, scripts/build-box64-wow64.sh, scripts/build-audio.sh, scripts/build-mesa-zink.sh, scripts/build-mangohud.sh (pins in scripts/components.env). -PbundleComponents=false builds a download-only APK.",
   "components": [
     {
       "file": "imagefs_bionic.txz",
@@ -45,6 +45,11 @@
       "file": "Mesa-Zink-26.2.4-1.wcp",
       "sha256": "generated-at-build-time",
       "build": "scripts/build-mesa-zink.sh"
+    },
+    {
+      "file": "MangoHud-0.8.4-1.wcp",
+      "sha256": "generated-at-build-time",
+      "build": "scripts/build-mangohud.sh"
     }
   ]
 }
