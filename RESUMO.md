@@ -64,3 +64,11 @@
 - **Importante:** o APK #56 passou na CI, mas o usuário confirmou que o ajuste visual não alterou o resultado. Não tratar o patch matematicamente equivalente como solução.
 
 - **Telemetria adicionada:** `GLRenderer` registra dimensões da superfície e viewport; janelas X11 de nível superior registram posição global, tamanho, título/classe e estado; `XServerActivity` registra bounds/posição on-screen da Activity, XServerView e TouchpadView; `TouchpadView` registra coordenadas brutas e convertidas no DOWN/UP e posição atual do ponteiro. Esses logs são gravados em `xserver.log`, que já é incluído no pacote de logs da sessão.
+
+
+## Correção confirmada pela telemetria: janela fullscreen fora da origem
+
+- **Evidência enviada pelo usuário:** Mewgenics cria a janela em `root=400,180 size=480x360` e depois a redimensiona para `root=400,180 size=1280x720`, exatamente igual à resolução virtual, sem atualizar a origem. A tela virtual é `1280x720`. O renderer desenha a janela na posição X11 reportada, portanto só a área `x=400..1279, y=180..719` fica visível; o restante da janela é cortado. O viewport Android está centralizado corretamente: `surface=2560x1600`, `viewport=0,80 2560x1440`.
+- **Correção:** como o PanPlay usa um XServer embutido sem um gerenciador de janelas tradicional para maximizar/realocar a janela, `WindowManager.configureWindow()` agora ancora em `0,0` janelas normais de nível superior que passam a ocupar a tela virtual inteira (largura e altura pelo menos iguais à raiz). Não altera janelas menores nem `override-redirect` (tooltips/menus).
+- A mudança é feita na geometria X11 real — não apenas na posição de desenho — para que renderização, hit-testing e coordenadas de clique continuem consistentes. Um log `fullscreen-window reposition` registra a posição anterior e a nova.
+- **Validação pendente:** CI Android e novo teste do Mewgenics para confirmar imagem ocupando a tela toda e clique alinhado.
