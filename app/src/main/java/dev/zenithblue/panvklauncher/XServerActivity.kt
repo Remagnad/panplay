@@ -101,6 +101,21 @@ class XServerActivity : ComponentActivity() {
         root.addView(view)
         root.addView(pad)
         root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+        // Capture Android host bounds to distinguish a misplaced X11 game window from
+        // a SurfaceView / touch-overlay geometry mismatch.
+        fun logDisplayLayout() {
+            val rootPos = IntArray(2); val viewPos = IntArray(2); val padPos = IntArray(2)
+            root.getLocationOnScreen(rootPos); view.getLocationOnScreen(viewPos); pad.getLocationOnScreen(padPos)
+            val dm = resources.displayMetrics
+            XLog.log("android-display-layout metrics=${dm.widthPixels}x${dm.heightPixels} density=${dm.density} " +
+                "root=${root.width}x${root.height}@${rootPos[0]},${rootPos[1]} " +
+                "xview=${view.width}x${view.height}@${viewPos[0]},${viewPos[1]} " +
+                "touchpad=${pad.width}x${pad.height}@${padPos[0]},${padPos[1]} " +
+                "xscreen=${xs.screenInfo.width}x${xs.screenInfo.height} renderer=${view.renderer.debugState()}")
+        }
+        root.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or_, ob ->
+            if (l != ol || t != ot || r != or_ || b != ob) root.post { logDisplayLayout() }
+        }
         // Menu host: empty until opened; the menu is a dialog window, so it takes all input while open.
         root.addView(ComposeView(this).apply {
             setContent {
