@@ -94,6 +94,7 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
         // fitted rectangle on the next frame; otherwise the old viewport leaves the game shifted
         // while TouchpadView already maps input using the new dimensions.
         viewportNeedsUpdate = true;
+        XLog.log("gl-surface-changed " + debugState());
     }
 
     @Override
