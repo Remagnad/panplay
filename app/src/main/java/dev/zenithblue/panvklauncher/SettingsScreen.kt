@@ -270,11 +270,28 @@ fun SettingsScreen(
             SettingsCard {
                 SwitchRow("DXVK", "Direct3D 8/9/10/11 to Vulkan", isDxvkEnabled, onToggleDxvk)
                 SwitchRow("vkd3d-proton", "Direct3D 12 to Vulkan (needs DXVK on)", isVkd3dEnabled, onToggleVkd3d)
+                val mangoHudContext = androidx.compose.ui.platform.LocalContext.current
+                var mangoHudEnabled by remember {
+                    mutableStateOf(MangoHudSettings.effective(mangoHudContext, null).enabled)
+                }
+                SwitchRow(
+                    "MangoHud overlay",
+                    "Show FPS and frame-time metrics. Applies to games started after changing this.",
+                    mangoHudEnabled,
+                    { enabled ->
+                        mangoHudEnabled = enabled
+                        val config = MangoHudSettings.effective(mangoHudContext, null)
+                        MangoHudSettings.save(mangoHudContext, null, config.copy(enabled = enabled))
+                    }
+                )
                 var mangoHudOpen by remember { mutableStateOf(false) }
                 OutlinedButton(onClick = { mangoHudOpen = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("MangoHud…")
+                    Text("MangoHud options…")
                 }
-                if (mangoHudOpen) MangoHudPage(null, null) { mangoHudOpen = false }
+                if (mangoHudOpen) MangoHudPage(null, null) {
+                    mangoHudEnabled = MangoHudSettings.effective(mangoHudContext, null).enabled
+                    mangoHudOpen = false
+                }
                 Text(
                     "MangoHud measures FPS and frame time at the Vulkan layer, including OpenGL games rendered through Zink. The bundled RC3 driver does not expose PanVK GPU-load/VRAM telemetry; use FPS and frame-time metrics for now.",
                     style = MaterialTheme.typography.bodySmall,
