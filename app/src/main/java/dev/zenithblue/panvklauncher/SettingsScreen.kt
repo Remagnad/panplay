@@ -103,6 +103,12 @@ fun SettingsScreen(
     onImportReg: () -> Unit = {}
 ) {
     var manualPath by remember { mutableStateOf("") }
+    val touchContext = androidx.compose.ui.platform.LocalContext.current
+    var touchMode by remember { mutableStateOf(TouchInputPrefs.get(touchContext)) }
+    fun setTouchMode(mode: String) {
+        touchMode = mode
+        TouchInputPrefs.set(touchContext, mode)
+    }
     val actionEnabled = !isRunning && !isSettingUp && isSetup
     fun ver(type: String) = installedComponents.firstOrNull { it.type == type && ContentManager.isComplete(it) }?.versionName
         ?.let { versionLabel(it) } ?: "not installed"
@@ -186,6 +192,32 @@ fun SettingsScreen(
                         Spacer(Modifier.width(8.dp)); Text("Open Termux:X11")
                     }
                     OutlinedButton(onClick = onOpenScreen, modifier = Modifier.heightIn(min = 48.dp)) { Text("Framebuffer view") }
+                }
+            }
+        }
+
+        item { SectionTitle("Touch input") }
+        item {
+            SettingsCard {
+                Text("Pointer mode", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    "Trackpad moves the cursor relative to your finger. Absolute places the cursor directly under your finger.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    val modes = listOf(
+                        TouchInputPrefs.TRACKPAD to "Trackpad",
+                        TouchInputPrefs.ABSOLUTE to "Absolute"
+                    )
+                    modes.forEachIndexed { index, (value, label) ->
+                        SegmentedButton(
+                            selected = touchMode == value,
+                            onClick = { setTouchMode(value) },
+                            shape = SegmentedButtonDefaults.itemShape(index, modes.size),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) { Text(label) }
+                    }
                 }
             }
         }
