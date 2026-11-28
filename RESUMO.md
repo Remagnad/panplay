@@ -80,3 +80,18 @@
 - **Correção:** no modo normal (sem `WarpPointer` recente), o toque de um dedo agora move o ponteiro para a coordenada virtual absoluta correspondente em DOWN, MOVE e UP; as coordenadas são limitadas aos pixels da tela virtual. Durante captura recente do cursor / mouse-look (WarpPointer nos últimos 300 ms) a movimentação continua relativa, para preservar jogos que recentralizam o mouse. Gestos de dois dedos mantêm o comportamento existente.
 - Esta correção complementa a ancoragem fullscreen X11: janela e eventos agora compartilham origem `0,0`, e o toque em coordenada visual aponta para a mesma coordenada X11.
 - **Validação pendente:** build Android e teste no tablet; conferir log `touchscreen absolute pointer` com pointer igual ao mapped no DOWN/UP, e `fullscreen-window reposition ... to=0,0` para a janela do Mewgenics.
+
+
+## Preferência de entrada por toque
+
+- Adicionado `TouchInputPrefs`, persistido em SharedPreferences. **Absolute** permanece como padrão para instalações novas; **Trackpad** restaura o movimento relativo por deltas.
+- A mesma preferência é acessível em Settings > Touch input e no menu durante a partida. A alteração feita no menu é aplicada imediatamente à instância de `TouchpadView` e salva globalmente.
+- O modo Absolute mantém o posicionamento sob o dedo fora da captura do cursor; em mouse-look / `WarpPointer` recente, os dois modos preservam o caminho relativo para não deslocar a câmera.
+
+## MangoHud para Vulkan / OpenGL via Zink
+
+- Portado MangoHud 0.8.4 para Android Bionic aarch64, incluindo `scripts/build-mangohud.sh` e `runtimes/mangohud/android-bionic.patch`, a partir do PanPlay original.
+- Incluído `MangoHud-0.8.4-1.wcp` no catálogo e manifesto de componentes; o build completo o compila e empacota no APK. Na primeira abertura após atualizar o APK, o fluxo existente de instalação automática instala componentes bundled ausentes.
+- A página Settings > Graphics > MangoHud permite ligar/desligar e configurar o overlay. No arranque gráfico, o PanPlay cria `MangoHud.conf` e um manifesto Vulkan implícito no container Wine. Como Zink apresenta por Vulkan, a camada MangoHud também mede jogos OpenGL renderizados via Zink; o DXVK HUD não participa nesse caminho.
+- FPS, frame time, CPU, RAM e bateria ficam disponíveis. As opções de carga da GPU/VRAM são explicitamente marcadas indisponíveis com o PanVK RC3 atualmente empacotado, porque ele não exporta `PANVK_GPU_STATS`; não prometemos esses contadores até atualizar o driver.
+- **CI pendente:** instalar `libxkbcommon-dev`, compilar e validar o WCP MangoHud, piná-lo no manifesto temporário do job e exigir `assets/components/MangoHud-0.8.4-1.wcp` dentro do APK.
