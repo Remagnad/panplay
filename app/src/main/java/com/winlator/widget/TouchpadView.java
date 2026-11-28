@@ -10,6 +10,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 
+import com.winlator.core.XLog;
 import com.winlator.math.Mathf;
 import com.winlator.math.XForm;
 import com.winlator.renderer.ViewTransformation;
@@ -155,6 +156,11 @@ public class TouchpadView extends View {
                 scrolling = false;
                 fingers[pointerId] = new Finger(event.getX(actionIndex), event.getY(actionIndex));
                 numFingers++;
+                Finger finger = fingers[pointerId];
+                XLog.log("touchpad down raw=" + event.getX(actionIndex) + "," + event.getY(actionIndex) +
+                    " mapped=" + finger.x + "," + finger.y + " pointer=" + xServer.pointer.getX() + "," +
+                    xServer.pointer.getY() + " view=" + getWidth() + "x" + getHeight() +
+                    " xform=" + java.util.Arrays.toString(xform) + " fullscreen=" + xformFullscreen);
                 break;
             case MotionEvent.ACTION_MOVE:
                 if (event.isFromSource(InputDevice.SOURCE_MOUSE)) injectMouseMove(event.getX(), event.getY());
@@ -184,6 +190,11 @@ public class TouchpadView extends View {
                 }
                 if (fingers[pointerId] != null) {
                     fingers[pointerId].update(event.getX(actionIndex), event.getY(actionIndex));
+                    XLog.log("touchpad up raw=" + event.getX(actionIndex) + "," + event.getY(actionIndex) +
+                        " mapped=" + fingers[pointerId].x + "," + fingers[pointerId].y +
+                        " pointer=" + xServer.pointer.getX() + "," + xServer.pointer.getY() +
+                        " travel=" + fingers[pointerId].travelDistance() + " tap=" + fingers[pointerId].isTap() +
+                        " heldPointers=" + numFingers);
                     handleFingerUp(fingers[pointerId]);
                     fingers[pointerId] = null;
                     numFingers--;
@@ -353,6 +364,8 @@ public class TouchpadView extends View {
             int actionButton = event.getActionButton();
             switch (event.getAction()) {
                 case MotionEvent.ACTION_BUTTON_PRESS:
+                    XLog.log("external-mouse down raw=" + event.getX() + "," + event.getY() +
+                        " actionButton=" + actionButton + " pointer=" + xServer.pointer.getX() + "," + xServer.pointer.getY());
                     if (actionButton == MotionEvent.BUTTON_PRIMARY) {
                         xServer.injectPointerButtonPress(Pointer.Button.BUTTON_LEFT);
                     }
