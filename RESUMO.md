@@ -54,3 +54,11 @@
 - **Segundo problema corrigido:** `GLRenderer.onSurfaceChanged()` recalculava o retângulo, mas não marcava `viewportNeedsUpdate`; depois de mudanças de tamanho/insets (por exemplo, esconder as barras do Android), o GL podia manter o viewport antigo enquanto o TouchpadView já usava dimensões novas. Agora o próximo frame refaz o viewport.
 - Adicionados testes JVM para offsets verticais, offsets horizontais/letterboxing e fullscreen com escalas por eixo.
 - **Validação pendente:** o build Android precisa passar e o novo APK precisa ser testado no tablet. Se a imagem continuar fora do centro após esse ajuste, coletar a árvore X11/retângulo do renderer para distinguir janela do jogo posicionada fora do centro de viewport Android incorreto.
+
+
+## Investigação do deslocamento após o primeiro ajuste não surtir efeito
+
+- **Feedback do usuário:** o APK com a transformação explícita não mudou o problema visual. Revisão da álgebra confirma que a transformação antiga de `TouchpadView` e a nova matriz de `makeInputTransform()` são matematicamente equivalentes no modo ajustado; portanto, a troca não corrigia a causa e a hipótese anterior foi retirada.
+- **Imagem observada:** os controles do PanPlay continuam centralizados, mas a janela/conteúdo de Mewgenics aparece somente na região direita da tela. Isso aponta mais para geometria/posição da janela X11, recorte ou divergência entre superfície GL e view Android do que para um simples letterbox.
+- **Próximo passo:** adicionar telemetria a `xserver.log` para registrar dimensões/posições da Activity, XServerView e TouchpadView, viewport GL, resolução virtual do XServer, e geometria (rootX/rootY/size) das janelas de nível superior do X11. Também registrar coordenadas brutas e transformadas de toque em DOWN/UP, comparadas com o ponteiro X11. Usar essa evidência para escolher entre corrigir a posição da janela X11 ou o host/surface Android.
+- **Importante:** o APK #56 passou na CI, mas o usuário confirmou que o ajuste visual não alterou o resultado. Não tratar o patch matematicamente equivalente como solução.
