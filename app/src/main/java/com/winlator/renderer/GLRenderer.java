@@ -88,6 +88,11 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
         surfaceWidth = width;
         surfaceHeight = height;
         viewTransformation.update(width, height, xServer.screenInfo.width, xServer.screenInfo.height);
+        // Android may resize the surface after immersive mode hides system bars, after a rotation,
+        // or when the activity moves between display modes. Recompute glViewport with the new
+        // fitted rectangle on the next frame; otherwise the old viewport leaves the game shifted
+        // while TouchpadView already maps input using the new dimensions.
+        viewportNeedsUpdate = true;
     }
 
     @Override
