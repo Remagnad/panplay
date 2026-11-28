@@ -7,6 +7,7 @@ import android.opengl.GLES20;
 import android.opengl.GLSurfaceView;
 
 import dev.zenithblue.panvklauncher.R;
+import com.winlator.core.XLog;
 import com.winlator.math.Mathf;
 import com.winlator.math.XForm;
 import com.winlator.renderer.material.CursorMaterial;
@@ -159,12 +160,14 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
 
     @Override
     public void onMapWindow(Window window) {
+        logTopLevelGeometry("map", window);
         xServerView.queueEvent(this::updateScene);
         xServerView.requestRender();
     }
 
     @Override
     public void onUnmapWindow(Window window) {
+        logTopLevelGeometry("unmap", window);
         xServerView.queueEvent(this::updateScene);
         xServerView.requestRender();
     }
@@ -182,6 +185,7 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
 
     @Override
     public void onUpdateWindowGeometry(final Window window, boolean resized) {
+        logTopLevelGeometry(resized ? "resize" : "move", window);
         if (resized) {
             xServerView.queueEvent(this::updateScene);
         }
@@ -261,11 +265,21 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
         quadVertices.disable();
     }
 
+    private void logTopLevelGeometry(String action, Window window) {
+        if (window == null || window.getParent() != xServer.windowManager.rootWindow) return;
+        XLog.log("x11-window " + action + " id=" + window.id + " name='" + window.getName() +
+            "' class='" + window.getClassName() + "' root=" + window.getRootX() + "," + window.getRootY() +
+            " size=" + window.getWidth() + "x" + window.getHeight() + " mapped=" + window.attributes.isMapped() +
+            " override=" + window.attributes.isOverrideRedirect() + " screen=" + xServer.screenInfo.width + "x" + xServer.screenInfo.height);
+    }
+
     // panvk-launcher: debug aid used by BuiltinXServer.dump().
     public String debugState() {
-        return "renderable=" + renderableWindows.size() + " surface=" + surfaceWidth + "x" + surfaceHeight +
-            " fullscreen=" + fullscreen + " magnifier=" + magnifierEnabled + " view=" + viewTransformation.viewOffsetX + "," +
-            viewTransformation.viewOffsetY + " " + viewTransformation.viewWidth + "x" + viewTransformation.viewHeight;
+        return "screen=" + xServer.screenInfo.width + "x" + xServer.screenInfo.height +
+            " renderable=" + renderableWindows.size() + " surface=" + surfaceWidth + "x" + surfaceHeight +
+            " fullscreen=" + fullscreen + " magnifier=" + magnifierEnabled + " viewport=" +
+            viewTransformation.viewOffsetX + "," + viewTransformation.viewOffsetY + " " +
+            viewTransformation.viewWidth + "x" + viewTransformation.viewHeight;
     }
 
     public void toggleFullscreen() {
