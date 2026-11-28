@@ -37,6 +37,9 @@ public class TouchpadView extends View {
     private final XServer xServer;
     private Runnable fourFingersTapCallback;
     private final float[] xform = XForm.getInstance();
+    private int xformOuterWidth = -1;
+    private int xformOuterHeight = -1;
+    private boolean xformFullscreen;
 
     public TouchpadView(Context context, XServer xServer) {
         super(context);
@@ -56,15 +59,32 @@ public class TouchpadView extends View {
     }
 
     private void updateXform(int outerWidth, int outerHeight, int innerWidth, int innerHeight) {
+        if (outerWidth <= 0 || outerHeight <= 0) return;
+
         ViewTransformation viewTransformation = new ViewTransformation();
         viewTransformation.update(outerWidth, outerHeight, innerWidth, innerHeight);
+        xformFullscreen = xServer.getRenderer().isFullscreen();
+        viewTransformation.makeInputTransform(xform, xformFullscreen);
+        xformOuterWidth = outerWidth;
+        xformOuterHeight = outerHeight;
+    }
 
-        float invAspect = 1.0f / viewTransformation.aspect;
-        if (!xServer.getRenderer().isFullscreen()) {
-            XForm.makeTranslation(xform, -viewTransformation.viewOffsetX, -viewTransformation.viewOffsetY);
-            XForm.scale(xform, invAspect, invAspect);
+    /**
+     * The renderer can switch fitted/fullscreen mode without resizing this overlay.
+     * Keep touch and mouse coordinates on the exact same transform as the GL surface.
+     */
+    private void refreshXform() {
+        int width = getWidth();
+        int height = getHeight();
+        if (width <= 0 || height <= 0) {
+            android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+            width = metrics.widthPixels;
+            height = metrics.heightPixels;
         }
-        else XForm.makeScale(xform, invAspect, invAspect);
+        boolean fullscreen = xServer.getRenderer().isFullscreen();
+        if (width != xformOuterWidth || height != xformOuterHeight || fullscreen != xformFullscreen) {
+            updateXform(width, height, xServer.screenInfo.width, xServer.screenInfo.height);
+        }
     }
 
     private class Finger {
@@ -114,6 +134,7 @@ public class TouchpadView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        refreshXform();
         int actionIndex = event.getActionIndex();
         int pointerId = event.getPointerId(actionIndex);
         int actionMasked = event.getActionMasked();
@@ -328,6 +349,7 @@ public class TouchpadView extends View {
     public boolean onExternalMouseEvent(MotionEvent event) {
         boolean handled = false;
         if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
+            refreshXform();
             int actionButton = event.getActionButton();
             switch (event.getAction()) {
                 case MotionEvent.ACTION_BUTTON_PRESS:
@@ -370,6 +392,7 @@ public class TouchpadView extends View {
     }
 
     public float[] computeDeltaPoint(float lastX, float lastY, float x, float y) {
+        refreshXform();
         final float[] result = {0, 0};
 
         XForm.transformPoint(xform, lastX, lastY, result);
