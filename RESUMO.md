@@ -72,3 +72,11 @@
 - **Correção:** como o PanPlay usa um XServer embutido sem um gerenciador de janelas tradicional para maximizar/realocar a janela, `WindowManager.configureWindow()` agora ancora em `0,0` janelas normais de nível superior que passam a ocupar a tela virtual inteira (largura e altura pelo menos iguais à raiz). Não altera janelas menores nem `override-redirect` (tooltips/menus).
 - A mudança é feita na geometria X11 real — não apenas na posição de desenho — para que renderização, hit-testing e coordenadas de clique continuem consistentes. Um log `fullscreen-window reposition` registra a posição anterior e a nova.
 - **Validação pendente:** CI Android e novo teste do Mewgenics para confirmar imagem ocupando a tela toda e clique alinhado.
+
+
+## Toque direto versus trackpad relativo
+
+- **Segunda evidência dos logs:** em `ACTION_DOWN`, o toque em `2347,1542` foi convertido para `1173,731`, mas o ponteiro X11 permaneceu em `0,0`. Em `ACTION_UP`, o ponteiro estava só em `44,-5`. O `TouchpadView` original usava o toque apenas para criar um ponto de referência e enviar deltas de movimento; não posicionava o ponteiro no local tocado. Por isso um tap em um botão visual clicava na posição antiga do cursor.
+- **Correção:** no modo normal (sem `WarpPointer` recente), o toque de um dedo agora move o ponteiro para a coordenada virtual absoluta correspondente em DOWN, MOVE e UP; as coordenadas são limitadas aos pixels da tela virtual. Durante captura recente do cursor / mouse-look (WarpPointer nos últimos 300 ms) a movimentação continua relativa, para preservar jogos que recentralizam o mouse. Gestos de dois dedos mantêm o comportamento existente.
+- Esta correção complementa a ancoragem fullscreen X11: janela e eventos agora compartilham origem `0,0`, e o toque em coordenada visual aponta para a mesma coordenada X11.
+- **Validação pendente:** build Android e teste no tablet; conferir log `touchscreen absolute pointer` com pointer igual ao mapped no DOWN/UP, e `fullscreen-window reposition ... to=0,0` para a janela do Mewgenics.
