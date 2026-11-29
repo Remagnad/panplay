@@ -88,6 +88,8 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
         surfaceWidth = width;
         surfaceHeight = height;
         viewTransformation.update(width, height, xServer.screenInfo.width, xServer.screenInfo.height);
+        // Refresh the viewport after Android changes the surface size.
+        viewportNeedsUpdate = true;
     }
 
     @Override

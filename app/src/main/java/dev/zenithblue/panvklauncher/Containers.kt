@@ -457,6 +457,9 @@ object ContainerManager {
         // Per-game shortcut env wins over defaults (but not DISPLAY / display plumbing above).
         launchOpts.get()?.env?.forEach { (k, v) -> if (k != "DISPLAY" && k != "DXVK_HUD") envMap[k] = v }
         envMap.remove(EXTRA_DLL_OVERRIDES)?.let { envMap["WINEDLLOVERRIDES"] = envMap["WINEDLLOVERRIDES"] + it }
+        if (extra?.containsKey("DISPLAY") == true) {
+            envMap.putAll(MangoHudSettings.env(ctx, null, containerDir))
+        }
         // Game audio (graphical runs, set by run()): driver libs first on LD_LIBRARY_PATH, the other wine*.drv disabled.
         audioEnv.get()?.forEach { (k, v) ->
             when (k) {

@@ -103,6 +103,12 @@ fun SettingsScreen(
     onImportReg: () -> Unit = {}
 ) {
     var manualPath by remember { mutableStateOf("") }
+    val touchContext = androidx.compose.ui.platform.LocalContext.current
+    var touchMode by remember { mutableStateOf(TouchInputPrefs.get(touchContext)) }
+    fun setTouchMode(mode: String) {
+        touchMode = mode
+        TouchInputPrefs.set(touchContext, mode)
+    }
     val actionEnabled = !isRunning && !isSettingUp && isSetup
     fun ver(type: String) = installedComponents.firstOrNull { it.type == type && ContentManager.isComplete(it) }?.versionName
         ?.let { versionLabel(it) } ?: "not installed"
@@ -190,6 +196,32 @@ fun SettingsScreen(
             }
         }
 
+        item { SectionTitle("Touch input") }
+        item {
+            SettingsCard {
+                Text("Pointer mode", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    "Trackpad moves the cursor relative to your finger. Absolute places the cursor directly under your finger.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    val modes = listOf(
+                        TouchInputPrefs.TRACKPAD to "Trackpad",
+                        TouchInputPrefs.ABSOLUTE to "Absolute"
+                    )
+                    modes.forEachIndexed { index, (value, label) ->
+                        SegmentedButton(
+                            selected = touchMode == value,
+                            onClick = { setTouchMode(value) },
+                            shape = SegmentedButtonDefaults.itemShape(index, modes.size),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) { Text(label) }
+                    }
+                }
+            }
+        }
+
         item { SectionTitle("Controller overlay") }
         item {
             val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -238,6 +270,33 @@ fun SettingsScreen(
             SettingsCard {
                 SwitchRow("DXVK", "Direct3D 8/9/10/11 to Vulkan", isDxvkEnabled, onToggleDxvk)
                 SwitchRow("vkd3d-proton", "Direct3D 12 to Vulkan (needs DXVK on)", isVkd3dEnabled, onToggleVkd3d)
+                val mangoHudContext = androidx.compose.ui.platform.LocalContext.current
+                var mangoHudEnabled by remember {
+                    mutableStateOf(MangoHudSettings.effective(mangoHudContext, null).enabled)
+                }
+                SwitchRow(
+                    "MangoHud overlay",
+                    "Show FPS and frame-time metrics. Applies to games started after changing this.",
+                    mangoHudEnabled,
+                    { enabled ->
+                        mangoHudEnabled = enabled
+                        val config = MangoHudSettings.effective(mangoHudContext, null)
+                        MangoHudSettings.save(mangoHudContext, null, config.copy(enabled = enabled))
+                    }
+                )
+                var mangoHudOpen by remember { mutableStateOf(false) }
+                OutlinedButton(onClick = { mangoHudOpen = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("MangoHud options...")
+                }
+                if (mangoHudOpen) MangoHudPage(null, null) {
+                    mangoHudEnabled = MangoHudSettings.effective(mangoHudContext, null).enabled
+                    mangoHudOpen = false
+                }
+                Text(
+                    "MangoHud displays FPS and frame time for Vulkan games. OpenGL games need a Vulkan-based renderer such as Zink.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Text(
                     "Enabling DXVK is not a game compatibility result. ARM64EC smoke tests do not validate x86/i686 WOW64 games; 32-bit staging can fail on Mali kbase SAME_VA.",
                     style = MaterialTheme.typography.bodySmall,

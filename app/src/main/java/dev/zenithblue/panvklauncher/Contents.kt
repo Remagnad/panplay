@@ -136,6 +136,16 @@ object ContentManager {
             versionName = "1.2.16.1-2",
             note = "Direct AAudio output for Wine's winealsa driver",
             asset = "components/ALSA-1.2.16.1-2.wcp"
+        ),
+        CatalogEntry(
+            type = "MangoHud",
+            name = "MangoHud 0.8.4 Vulkan overlay layer, aarch64 bionic",
+            url = "",
+            sha256 = null,
+            title = "MangoHud",
+            versionName = "0.8.4-1",
+            note = "FPS, frame time, CPU and memory overlay for Vulkan games",
+            asset = "components/MangoHud-0.8.4-1.wcp"
         )
     )
 
@@ -166,6 +176,7 @@ object ContentManager {
         val base = when (c.type) {
             "Proton" -> File(c.dir, "bin/wine").exists() && File(c.dir, "bin/wineserver").exists()
             "imagefs" -> File(c.dir, "usr").isDirectory
+            "MangoHud" -> File(c.dir, "lib/libMangoHud.so").isFile
             else -> true
         }
         if (!base) return false

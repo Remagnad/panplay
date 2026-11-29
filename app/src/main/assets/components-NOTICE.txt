@@ -37,3 +37,9 @@ Wine 11.19 i386 d3dcompiler_43.dll + wined3d.dll (assets/deps/x86, HLSL compiler
 
 For any LGPL/GPL component above, the corresponding source is available from the listed upstream at the
 listed revision.
+
+
+MangoHud 0.8.4 (Vulkan overlay layer, Android Bionic aarch64)
+  License: MIT.
+  Source: https://github.com/flightlessmango/MangoHud tag v0.8.4.
+  Commit: 992103e4fb744897826de04ea00a2f71e7018214.
