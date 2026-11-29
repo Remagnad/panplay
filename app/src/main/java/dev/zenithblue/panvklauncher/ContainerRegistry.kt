@@ -190,6 +190,7 @@ object ContainerRegistry {
             if (Files.isSymbolicLink(source.toPath())) {
                 target.parentFile?.mkdirs()
                 Files.createSymbolicLink(target.toPath(), Files.readSymbolicLink(source.toPath()))
+                true
             } else if (source.isDirectory) {
                 if (!target.isDirectory && !target.mkdirs()) {
                     false
