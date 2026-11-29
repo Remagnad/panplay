@@ -50,7 +50,8 @@ set(XZ_TOOL_SYMLINKS OFF CACHE BOOL "" FORCE)
 set(XZ_TOOL_SCRIPTS OFF CACHE BOOL "" FORCE)
 set(XZ_SMALL ON CACHE BOOL "" FORCE)
 FetchContent_Declare(panplay_xz
-    URL https://tukaani.org/xz/xz-5.8.4.tar.xz
+    # Use the official XZ Utils release asset; tukaani.org returned HTTP 404 in CI.
+    URL https://github.com/tukaani-project/xz/releases/download/v5.8.4/xz-5.8.4.tar.xz
     URL_HASH SHA256=4ce24038fd4221e0d13bc1a2de7a4db56e90b92b3bf75321f6c14be73f65de4b
 )
 FetchContent_MakeAvailable(panplay_xz)
