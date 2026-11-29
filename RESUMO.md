@@ -99,15 +99,19 @@
 
 ## Gerenciamento de containers e arquivos dentro do PanPlay
 
-- A navegação principal agora possui uma única aba **Containers**. As antigas abas Drives e Explorer foram removidas, assim como os atalhos equivalentes do Files Android em Settings.
-- O primeiro uso migra o diretório legado `filesDir/container` para `filesDir/containers/default`, preservando arquivos, prefixo Wine e links simbólicos. O perfil inicial aparece como **default container**. O registro mantém IDs independentes dos nomes, suporta criação, renomeação, seleção e exclusão; não permite excluir o último container.
-- Jogos e ferramentas Wine usam o container selecionado. Cada perfil possui seu próprio `.wine`, configuração, cache e prefixo. Abrir Explorer a partir das opções de um perfil seleciona esse container e inicializa o prefixo quando necessário.
-- Cada container tem opções para **Manage files and drives**, **Open Wine Explorer**, **Rename** e **Delete**. A seleção ativa é indicada no cartão e controla os próximos lançamentos de jogos.
-- O gerenciador de arquivos é nativo do PanPlay, em dois painéis. Cada painel pode navegar entre C: (`.wine/drive_c`), D: (Downloads), E: (armazenamento compartilhado) e a pasta raiz do container. D: e E: exigem All files access do Android.
-- Operações disponíveis: copiar, recortar, colar entre painéis/drives, criar pastas, renomear, apagar, criar ZIP e extrair ZIP/JAR/APK/EPUB, 7z, TAR e TAR.GZ/TGZ, TAR.BZ2/TBZ2, TAR.XZ/TXZ, TAR.ZST/TZST e arquivos individuais GZ/BZ2/XZ/ZST. Extração valida caminhos para bloquear Zip Slip e entradas que escapem da pasta de destino. RAR ainda não está incluído.
-- `ContainerFileOps.kt` adapta a lógica de operações locais do projeto pFiles, sob MIT, com atribuição em `THIRD_PARTY_NOTICES.md` e `licenses/pFiles-MIT.txt`. A extração usa Apache Commons Compress 1.28.0 e as dependências XZ/Zstandard já usadas pelo projeto; não foi incorporada a UI de outro aplicativo.
-- O backend antigo `ContainerDocumentsProvider` foi removido. O acesso/edição dos arquivos agora acontece pelo gerenciador interno do PanPlay.
-- **Validação pendente:** CI de APK e testes no tablet para migração do prefixo legado, criação de dois containers independentes, alternância de jogos, transferências C:/D:/E:, arquivos grandes e extração de arquivos compactados.
+- A navegação principal possui uma única aba **Containers**. As antigas abas Drives e Explorer e os atalhos do Files Android em Settings foram removidos.
+- O primeiro uso migra o diretório legado `filesDir/container` para `filesDir/containers/default`, preservando o prefixo Wine, arquivos e links simbólicos. O perfil inicial aparece como **default container**. O registro mantém IDs independentes dos nomes, suporta criação, renomeação, seleção e exclusão; não permite excluir o último container.
+- Jogos e ferramentas Wine usam o container selecionado. Cada perfil possui seu próprio `.wine`, configuração, cache e prefixo. Abrir Explorer nas opções de um perfil seleciona esse container e inicializa o prefixo quando necessário.
+- Cada container tem opções para **Manage files and drives**, **Open Wine Explorer**, **Rename** e **Delete**. A seleção ativa controla os próximos lançamentos de jogos.
+- O gerenciador de arquivos é nativo do PanPlay, em dois painéis. Cada painel navega entre C: (`.wine/drive_c`), D: (Downloads), E: (armazenamento compartilhado) e a pasta raiz do container. D: e E: exigem All files access do Android.
+- Operações de sistema de arquivos mantidas no próprio PanPlay: copiar, recortar, colar entre painéis/drives, criar pastas, renomear e apagar. As operações de compactação/extração são delegadas ao backend nativo libarchive, sem importar outra interface gráfica.
+- **Backend:** libarchive 3.8.11, tag assinada resolvida para o commit `03036ffa409a2aa1c5bbad35be2202641a040fda`, compilado como biblioteca estática Android ARM64 e ligado ao JNI `libpanarchive.so`. XZ Utils/liblzma 5.8.4 é compilado junto para os codecs LZMA/LZMA2. Versões e licenças estão em `THIRD_PARTY_NOTICES.md`, `licenses/libarchive-COPYING.txt` e `licenses/xz-COPYING.txt`.
+- **Criação:** ZIP (Deflate) e 7z (LZMA2), com nível de compressão configurável no backend.
+- **Extração/leitura automática:** ZIP/JAR/APK/EPUB, 7z, TAR, TAR.GZ/TGZ e TAR.XZ/TXZ, além de formatos e filtros habilitados no build (ex.: CAB, ISO, CPIO, WIM, XAR, GZ e XZ). RAR é somente leitura quando suportado pelo formato/codec encontrado. BZip2 e Zstandard ainda não estão habilitados nesta primeira build nativa e não são anunciados pelo gerenciador.
+- **Segurança de extração:** entradas com caminhos absolutos, `.`, `..`, hardlinks e symlinks são rejeitadas; libarchive também aplica as opções de proteção contra travessia por symlink no destino. O backend grava somente dentro da pasta de extração selecionada.
+- O pFiles foi removido como dependência e como origem do código. `ContainerFileOps.kt` contém as operações de filesystem próprias do PanPlay; `ContainerArchiveBackend.kt` é a ponte Kotlin/JNI para libarchive.
+- O backend antigo `ContainerDocumentsProvider` foi removido. O acesso/edição dos arquivos ocorre pelo gerenciador interno do PanPlay.
+- **Validação pendente:** compilar com NDK/CMake, executar testes unitários e testar no tablet migração do prefixo legado, dois containers independentes, alternância de jogos, transferências C:/D:/E:, arquivos grandes, ZIP, 7z e extração de formatos suportados.
 
 ## Organização das mudanças em branches
 
