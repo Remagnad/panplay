@@ -99,6 +99,7 @@ fun GamesScreen(
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val containers = remember { ContainerRegistry.list(ctx) }
     var games by remember { mutableStateOf(ShortcutStore.list(ctx)) }
     var editing by remember { mutableStateOf<Shortcut?>(null) }
     var editingIsNew by remember { mutableStateOf(false) }
@@ -127,7 +128,7 @@ fun GamesScreen(
     LaunchedEffect(games) {
         missing = withContext(Dispatchers.IO) {
             if (!StorageAccess.granted(ctx)) emptySet()
-            else games.filter { !java.io.File(ShortcutStore.resolveExe(ctx, it.exe)).isFile }.map { it.id }.toSet()
+            else games.filter { !java.io.File(ShortcutStore.resolveExe(ctx, it.exe, it.containerId)).isFile }.map { it.id }.toSet()
         }
     }
     // Missing ones go last (stable sort), so "Show missing" reveals them in view instead of above the scroll anchor.
@@ -135,7 +136,7 @@ fun GamesScreen(
 
     // Games whose exe matches a controller preset (e.g. MiSide.exe) get that preset as their own editable file.
     LaunchedEffect(games) {
-        withContext(Dispatchers.IO) { games.forEach { ControllerConfig.attachPreset(ctx, it.id, ShortcutStore.resolveExe(ctx, it.exe)) } }
+        withContext(Dispatchers.IO) { games.forEach { ControllerConfig.attachPreset(ctx, it.id, ShortcutStore.resolveExe(ctx, it.exe, it.containerId)) } }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -216,6 +217,7 @@ fun GamesScreen(
     launching?.let { g ->
         LaunchSheet(
             game = g,
+            containers = containers,
             drivers = drivers,
             activeDriver = activeDriver,
             defaultResolution = defaultResolution,
@@ -246,7 +248,7 @@ fun GamesScreen(
 
     editing?.let { e ->
         ShortcutEditorSheet(
-            initial = e, isNew = editingIsNew, drivers = drivers,
+            initial = e, isNew = editingIsNew, drivers = drivers, containers = containers,
             onDismiss = { editing = null },
             onSave = { s ->
                 scope.launch(Dispatchers.IO) {
@@ -382,6 +384,7 @@ private fun ShortcutEditorSheet(
     initial: Shortcut,
     isNew: Boolean,
     drivers: List<Driver>,
+    containers: List<ContainerProfile>,
     onDismiss: () -> Unit,
     onSave: (Shortcut) -> Unit
 ) {
@@ -395,6 +398,7 @@ private fun ShortcutEditorSheet(
     var res by remember { mutableStateOf(initial.resolution) }
     var fps by remember { mutableStateOf(initial.fpsLimit) }
     var driver by remember { mutableStateOf(DriverManager.find(ctx, drivers, initial.driver)?.id ?: "") }
+    var containerId by remember { mutableStateOf(initial.containerId) }
     var importing by remember { mutableStateOf(false) }
     var detected by remember { mutableStateOf<String?>(null) }
     var editCtl by remember { mutableStateOf(false) }
@@ -409,15 +413,15 @@ private fun ShortcutEditorSheet(
         }
     }
     if (editCtl) {
-        GameControllerEditor(initial.id, name.ifBlank { "this game" }, ShortcutStore.resolveExe(ctx, exe)) {
+        GameControllerEditor(initial.id, name.ifBlank { "this game" }, ShortcutStore.resolveExe(ctx, exe, containerId)) {
             editCtl = false; ctlRef = ControllerLibrary.assignment(ctx, initial.id); ctlRev++
         }
     }
 
-    LaunchedEffect(exe) {
-        // New executable: the previous one's architecture no longer applies.
+    LaunchedEffect(exe, containerId) {
+        // New executable or container: resolve the C: path against the selected game's prefix.
         if (exe.trim() != initial.exe) arch = "auto"
-        detected = withContext(Dispatchers.IO) { PeInfo.arch(ShortcutStore.resolveExe(ctx, exe)) }
+        detected = withContext(Dispatchers.IO) { PeInfo.arch(ShortcutStore.resolveExe(ctx, exe, containerId)) }
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -484,6 +488,12 @@ private fun ShortcutEditorSheet(
                 minLines = 2, modifier = Modifier.fillMaxWidth()
             )
             DropdownField("Architecture", ARCHES.map { it to it }, arch, { arch = it })
+            DropdownField(
+                "Wine container",
+                listOf("" to "Use selected container") + containers.map { it.id to it.name },
+                containerId,
+                { containerId = it }
+            )
             ResolutionField("Resolution", res, { res = it }, defaultLabel = "Launcher default")
             FpsLimitField(fps) { fps = it }
             DropdownField(
@@ -507,7 +517,7 @@ private fun ShortcutEditorSheet(
                         onSave(
                             initial.copy(
                                 name = n, exe = exe.trim(), args = args.trim(), env = ShortcutStore.parseEnv(env),
-                                arch = arch, resolution = res, driver = driver, fpsLimit = fps,
+                                arch = arch, resolution = res, driver = driver, containerId = containerId, fpsLimit = fps,
                                 // exe changed: re-extract icon
                                 icon = if (exe.trim() != initial.exe) "auto" else initial.icon
                             )
