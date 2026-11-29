@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun LaunchSheet(
     game: Shortcut,
+    containers: List<ContainerProfile>,
     drivers: List<Driver>,
     activeDriver: Driver,
     defaultResolution: String,
@@ -61,7 +62,9 @@ fun LaunchSheet(
     val ctx = LocalContext.current
     var ctlRev by remember { mutableStateOf(0) }
     var editCtl by remember { mutableStateOf(false) }
-    val info = remember(game.id, game.exe, game.arch, ctlRev) { LaunchInfoResolver.resolve(ctx, game) }
+    val info = remember(game.id, game.exe, game.arch, ctlRev, containerId) {
+        LaunchInfoResolver.resolve(ctx, game.copy(containerId = containerId))
+    }
     if (editCtl) GameControllerEditor(game.id, game.name, info.exePath) { editCtl = false; ctlRev++ }
     var resolution by remember(game.id) { mutableStateOf(game.resolution) }
     var fps by remember(game.id) { mutableStateOf(game.fpsLimit) }
@@ -71,6 +74,12 @@ fun LaunchSheet(
     }
     var fexMode by remember(game.id) { mutableStateOf(Box64Presets.resolve(Box64Presets.modeFor(game))) }
     var audio by remember(game.id) { mutableStateOf(game.audio) }
+    var containerId by remember(game.id) { mutableStateOf(game.containerId) }
+    val activeContainer = remember(containers) {
+        containers.firstOrNull { it.id == ContainerRegistry.activeId(ctx) }
+    }
+    val chosenContainerName = containers.firstOrNull { it.id == containerId }?.name
+        ?: activeContainer?.name ?: "Selected container"
     val audioDefault = remember { GameAudio.defaultDriver(ctx) }
     val audioInfo = remember(audio) { GameAudio.describe(ctx, GameAudio.resolve(ctx, audio)) }
     // Box64 (WowBox64) only emulates 32-bit WoW64 processes; 64-bit games always use FEX.
@@ -83,7 +92,9 @@ fun LaunchSheet(
         info.missing.forEach { add("${it.label} is not installed. Install it in Components.") }
         if (!info.exeExists) add("Executable not found on this device.")
         if (busy) add("Wine is already running. Stop it first.")
-        if (info.arch == "i386") ContainerManager.wow64Problem(ctx)?.let { add(it) }
+        if (info.arch == "i386") ContainerRegistry.withContainer(ctx, containerId) {
+            ContainerManager.wow64Problem(ctx)
+        }?.let { add(it) }
     }
 
     // Default M3 sheet caps at 640dp; landscape gets a wider two-column sheet so Launch stays on screen.
@@ -119,6 +130,7 @@ fun LaunchSheet(
                         InfoRow("PanVK driver", chosenDriver.label, chosenDriver.buildId.ifEmpty { chosenDriver.driverVersion })
                         InfoRow(if (box) "Box64 mode" else "FEX mode", emuMode)
                         InfoRow(audioInfo.label, audioInfo.name, audioInfo.version, subIsError = audioInfo.missing)
+                        InfoRow("Wine container", chosenContainerName)
                         InfoRow("Executable", info.exePath, info.arch)
                         // Controller assignment is set in the game's Edit sheet; its mapping can be edited from here.
                         TextButton(onClick = { editCtl = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Edit controls…") }
@@ -128,6 +140,13 @@ fun LaunchSheet(
             val choices: @Composable () -> Unit = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Change for this game", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    DropdownField(
+                        label = "Wine container",
+                        options = listOf("" to "Use selected container (${activeContainer?.name ?: "default"})") +
+                            containers.map { it.id to it.name },
+                        selected = containerId,
+                        onSelect = { containerId = it }
+                    )
                     ResolutionField("Resolution", resolution, { resolution = it }, defaultLabel = "Default ($defaultResolution)")
                     FpsLimitField(fps) { fps = it }
                     DropdownField(
@@ -169,7 +188,7 @@ fun LaunchSheet(
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 52.dp)) { Text("Cancel") }
                         Button(
-                            onClick = { onLaunch(game.copy(resolution = resolution, driver = driverId, fex = emuMode, fpsLimit = fps, audio = audio)) },
+                            onClick = { onLaunch(game.copy(containerId = containerId, resolution = resolution, driver = driverId, fex = emuMode, fpsLimit = fps, audio = audio)) },
                             enabled = problems.isEmpty(),
                             modifier = Modifier.weight(1f).heightIn(min = 52.dp)
                         ) {
