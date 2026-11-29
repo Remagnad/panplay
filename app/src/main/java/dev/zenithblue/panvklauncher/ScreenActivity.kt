@@ -58,7 +58,7 @@ class ScreenActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun renderLoop(holder: SurfaceHolder) {
-        val fbFile = File(filesDir, "container/fb.bin")
+        val fbFile = File(ContainerRegistry.activeDir(this), "fb.bin")
         var raf: RandomAccessFile? = null
         var channel: FileChannel? = null
         var mbb: MappedByteBuffer? = null
