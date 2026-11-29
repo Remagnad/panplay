@@ -101,7 +101,7 @@ fun ContainerFileManagerScreen(
         if (pane == null || pane == 1) rightRefresh++
     }
 
-    fun runOperation(action: String, work: () -> String, onComplete: () -> Unit = {}) {
+    fun runOperation(action: String, work: () -> String, onComplete: (String) -> Unit = {}) {
         if (operationBusy) return
         operationBusy = true
         scope.launch {
@@ -112,7 +112,7 @@ fun ContainerFileManagerScreen(
                 }
             }
             status = result
-            onComplete()
+            onComplete(result)
             operationBusy = false
             refresh()
         }
@@ -152,7 +152,7 @@ fun ContainerFileManagerScreen(
                 if (failed == 0) "${if (clip.move) "Moved" else "Copied"} files into ${destination.name.ifBlank { destination.path }}"
                 else "Transfer finished with $failed item(s) failed"
             },
-            onComplete = { if (clip.move) clipboard = null }
+            onComplete = { result -> if (clip.move && result.startsWith("Moved files")) clipboard = null }
         )
     }
 
