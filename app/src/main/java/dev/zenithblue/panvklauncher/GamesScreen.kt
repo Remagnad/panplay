@@ -398,7 +398,9 @@ private fun ShortcutEditorSheet(
     var res by remember { mutableStateOf(initial.resolution) }
     var fps by remember { mutableStateOf(initial.fpsLimit) }
     var driver by remember { mutableStateOf(DriverManager.find(ctx, drivers, initial.driver)?.id ?: "") }
-    var containerId by remember { mutableStateOf(initial.containerId) }
+    var containerId by remember(initial.id, containers) {
+        mutableStateOf(initial.containerId.takeIf { id -> id.isBlank() || containers.any { it.id == id } } ?: "")
+    }
     var importing by remember { mutableStateOf(false) }
     var detected by remember { mutableStateOf<String?>(null) }
     var editCtl by remember { mutableStateOf(false) }
