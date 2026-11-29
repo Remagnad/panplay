@@ -57,7 +57,7 @@ object ContainerManager {
     }
 
     fun isSetup(ctx: Context): Boolean {
-        val containerDir = File(ctx.filesDir, "container")
+        val containerDir = ContainerRegistry.activeDir(ctx)
         val marker = File(containerDir, ".setup-ok")
         val winePrefix = File(containerDir, ".wine")
         val system32 = File(winePrefix, "drive_c/windows/system32")
@@ -66,7 +66,7 @@ object ContainerManager {
     }
 
     private fun getContainerConfig(ctx: Context): Pair<File, File?>? {
-        val jsonFile = File(ctx.filesDir, "container/container.json")
+        val jsonFile = File(ContainerRegistry.activeDir(ctx), "container.json")
         if (!jsonFile.isFile) return null
         return try {
             val json = JSONObject(jsonFile.readText())
@@ -85,7 +85,7 @@ object ContainerManager {
     }
 
     fun setup(ctx: Context, onLine: (String) -> Unit = {}): Result<Unit> {
-        val dir = File(ctx.filesDir, "container")
+        val dir = ContainerRegistry.activeDir(ctx)
         val marker = File(dir, ".setup-ok")
 
         synchronized(lifecycleLock) {
@@ -231,7 +231,7 @@ object ContainerManager {
 
     /** Copy FEX dlls into the prefix when missing or when a different FEXCore is installed (arm64ec wine needs libarm64ecfex.dll). */
     private fun ensureFex(ctx: Context) {
-        val containerDir = File(ctx.filesDir, "container")
+        val containerDir = ContainerRegistry.activeDir(ctx)
         val prefix = File(containerDir, ".wine")
         if (!prefix.isDirectory) return
         val fex = ContentManager.list(ctx).firstOrNull { it.type == "FEXCore" } ?: return
@@ -255,7 +255,7 @@ object ContainerManager {
         if (!File(wine.dir, "lib/wine/i386-windows/kernel32.dll").isFile)
             return "This Proton build has no 32-bit (i386) support. Install a Proton with i386-windows."
         val fex = ContentManager.list(ctx).firstOrNull { it.type == "FEXCore" }
-        val hasFex = File(ctx.filesDir, "container/.wine/drive_c/windows/system32/libwow64fex.dll").isFile ||
+        val hasFex = File(ContainerRegistry.activeDir(ctx), ".wine/drive_c/windows/system32/libwow64fex.dll").isFile ||
             (fex != null && File(fex.dir, "wine/aarch64-windows/libwow64fex.dll").isFile)
         if (!hasFex) return "32-bit games need FEXCore with libwow64fex.dll. Install FEXCore in Components."
         return null
@@ -263,7 +263,7 @@ object ContainerManager {
 
     /** Self-heal: container made win64-only has an empty syswow64. Copy Wine's i386 PE dlls in (never overwrites). Returns true if copied. */
     private fun ensureWow64(ctx: Context): Boolean {
-        val containerDir = File(ctx.filesDir, "container")
+        val containerDir = ContainerRegistry.activeDir(ctx)
         val prefix = File(containerDir, ".wine")
         val syswow64 = File(prefix, "drive_c/windows/syswow64")
         if (!prefix.isDirectory || File(syswow64, "kernel32.dll").isFile) return false
@@ -305,8 +305,8 @@ object ContainerManager {
             PeInfo.imports(exe.path).any { it.startsWith("d3dx9_") || it.startsWith("d3dcompiler_") })
         if (!fix) return false
         val rel = HLSL_STALE_CACHES[name] ?: return true
-        val users = File(ctx.filesDir, "container/.wine/drive_c/users")
-        val marker = File(ctx.filesDir, "container/.hlsl-cache-cleared-$name")
+        val users = File(ContainerRegistry.activeDir(ctx), ".wine/drive_c/users")
+        val marker = File(ContainerRegistry.activeDir(ctx), ".hlsl-cache-cleared-$name")
         if (!marker.exists()) {
             users.listFiles()?.forEach { File(it, rel).deleteRecursively() }
             marker.writeText("1")
@@ -314,9 +314,9 @@ object ContainerManager {
         return true
     }
     private fun ensureRuntimeDeps(ctx: Context) {
-        val win = File(ctx.filesDir, "container/.wine/drive_c/windows")
+        val win = File(ContainerRegistry.activeDir(ctx), ".wine/drive_c/windows")
         if (!win.isDirectory) return
-        val marker = File(ctx.filesDir, "container/.deps-rev")
+        val marker = File(ContainerRegistry.activeDir(ctx), ".deps-rev")
         if (marker.isFile && marker.readText() == DEPS_REV && File(win, "system32/mfc140u.dll").isFile) return
         try {
             for ((dir, dst) in listOf("x64" to "system32", "x86" to "syswow64", "ddraw" to "cnc-ddraw")) {
@@ -330,7 +330,7 @@ object ContainerManager {
     }
 
     fun env(ctx: Context, extra: Map<String, String>? = null): Map<String, String> {
-        val containerDir = File(ctx.filesDir, "container")
+        val containerDir = ContainerRegistry.activeDir(ctx)
         containerDir.mkdirs()
         ensureFex(ctx)
         val wowCopied = ensureWow64(ctx)
@@ -677,7 +677,7 @@ object ContainerManager {
             currentProcess = null
         }
 
-        val containerDir = File(ctx.filesDir, "container")
+        val containerDir = ContainerRegistry.activeDir(ctx)
         val x11Marker = File(containerDir, ".graphics-x11")
         var session: DisplayServer.Session? = null
         try {
@@ -801,9 +801,9 @@ object ContainerManager {
         if ("opengl32.dll" in PeInfo.imports(exeFile.path) && ContentManager.current(ctx, "Mesa-Zink") == null) {
             onLine("OpenGL game detected: install 'OpenGL (Mesa Zink)' from Components to provide Wine's EGL/Zink backend.")
         }
-        val fbFile = File(ctx.filesDir, "container/fb.bin")
+        val fbFile = File(ContainerRegistry.activeDir(ctx), "fb.bin")
         try { fbFile.delete() } catch (_: Exception) {}
-        val workDir = exeFile.parentFile ?: File(ctx.filesDir, "container")
+        val workDir = exeFile.parentFile ?: ContainerRegistry.activeDir(ctx)
         applyGamePrefs(ctx, exeFile.name)
         // Native-first override is what makes Wine load the swapped-in cnc-ddraw instead of its builtin.
         val ddraw = swapDdraw(ctx, exeFile.path)
@@ -846,7 +846,7 @@ object ContainerManager {
     private fun applyGamePrefs(ctx: Context, exeName: String) {
         if (!exeName.equals("DARKSOULS.exe", true)) return
         try {
-            val ini = File(ctx.filesDir, "container/.wine/drive_c/users/xuser/AppData/Local/NBGI/DarkSouls/DarkSouls.ini")
+            val ini = File(ContainerRegistry.activeDir(ctx), ".wine/drive_c/users/xuser/AppData/Local/NBGI/DarkSouls/DarkSouls.ini")
             val want = mapOf("Blur" to "0", "Antialiasing" to "0", "ForceDisableAA" to "1")
             val lines = if (ini.isFile) ini.readLines().toMutableList() else mutableListOf("[DisplaySettingFilter]")
             val seen = mutableSetOf<String>()
@@ -871,8 +871,8 @@ object ContainerManager {
      * before every other launch, so 3D ddraw games keep Wine's. Game folder stays untouched.
      */
     private fun swapDdraw(ctx: Context, exePath: String?): String? {
-        val dir = File(ctx.filesDir, "container/.wine/drive_c/windows/syswow64")
-        val cnc = File(ctx.filesDir, "container/.wine/drive_c/windows/cnc-ddraw")
+        val dir = File(ContainerRegistry.activeDir(ctx), ".wine/drive_c/windows/syswow64")
+        val cnc = File(ContainerRegistry.activeDir(ctx), ".wine/drive_c/windows/cnc-ddraw")
         val dll = File(dir, "ddraw.dll"); val keep = File(dir, "ddraw.dll.wine")
         try {
             val imp = exePath?.let { PeInfo.imports(it) } ?: emptySet()
@@ -920,7 +920,7 @@ object ContainerManager {
      * Output lands in the normal logs/run-*.log. Returns a short result for a toast. Blocking.
      */
     fun importReg(ctx: Context, uri: Uri, onLine: (String) -> Unit = {}): String {
-        val dst = File(ctx.filesDir, "container/.wine/drive_c/panplay-import.reg")
+        val dst = File(ContainerRegistry.activeDir(ctx), ".wine/drive_c/panplay-import.reg")
         try {
             val head = ctx.contentResolver.openInputStream(uri)?.use { s -> ByteArray(80).let { it.copyOf(s.readNBytesCompat(it)) } }
                 ?: return "Import failed: cannot read file"
@@ -974,7 +974,7 @@ object ContainerManager {
         val bin = try { wineServer.canonicalPath } catch (_: Exception) { wineServer.absolutePath }
         try {
             val pb = ProcessBuilder(listOf(bin, flag))
-            pb.directory(File(ctx.filesDir, "container"))
+            pb.directory(ContainerRegistry.activeDir(ctx))
             pb.environment().putAll(env(ctx))
             pb.environment().remove("DISPLAY")
             pb.redirectErrorStream(true)
@@ -994,11 +994,11 @@ object ContainerManager {
      */
     private fun selectWow64Emulator(ctx: Context, box: Boolean) {
         try {
-            val reg = File(ctx.filesDir, "container/.wine/system.reg")
+            val reg = File(ContainerRegistry.activeDir(ctx), ".wine/system.reg")
             if (!reg.isFile) return
             val want = if (box) "wowbox64.dll" else "libwow64fex.dll"
             if (box) ContentManager.list(ctx).firstOrNull { it.type == "Box64" && ContentManager.isComplete(it) }?.let {
-                val dst = File(ctx.filesDir, "container/.wine/drive_c/windows/system32/wowbox64.dll")
+                val dst = File(ContainerRegistry.activeDir(ctx), ".wine/drive_c/windows/system32/wowbox64.dll")
                 val src = File(it.dir, "system32/wowbox64.dll")
                 if (!dst.isFile || dst.length() != src.length()) src.copyTo(dst, overwrite = true)
             }
@@ -1011,7 +1011,7 @@ object ContainerManager {
 
     private fun killPrefixProcesses(ctx: Context) {
         try {
-            val winePrefix = File(ctx.filesDir, "container/.wine")
+            val winePrefix = File(ContainerRegistry.activeDir(ctx), ".wine")
             val prefixAbs = winePrefix.absolutePath
             val prefixCanon = try { winePrefix.canonicalPath } catch (_: Exception) { prefixAbs }
             val target1 = "WINEPREFIX=$prefixAbs"
@@ -1140,7 +1140,7 @@ object ContainerManager {
         if (on) {
             val v = ContentManager.list(ctx).firstOrNull { it.type == "VKD3D" && ContentManager.isComplete(it) }
                 ?: return "vkd3d-proton content is not installed"
-            try { copyDlls(v, listOf("d3d12.dll", "d3d12core.dll"), File(ctx.filesDir, "container/.wine/drive_c/windows")) }
+            try { copyDlls(v, listOf("d3d12.dll", "d3d12core.dll"), File(ContainerRegistry.activeDir(ctx), ".wine/drive_c/windows")) }
             catch (e: Exception) { return "Failed to copy vkd3d-proton DLLs: ${e.message}" }
         }
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean("vkd3d_enabled", on).apply()
@@ -1151,7 +1151,7 @@ object ContainerManager {
     private fun ensureDxvk(ctx: Context, force: Boolean = false) {
         if (!isSetup(ctx)) return
         val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val win = File(ctx.filesDir, "container/.wine/drive_c/windows")
+        val win = File(ContainerRegistry.activeDir(ctx), ".wine/drive_c/windows")
         val installed = ContentManager.list(ctx)
         val dxvk = installed.firstOrNull { it.type == "DXVK" }
         val srcWow = dxvk?.let { File(it.dir, "syswow64/d3d11.dll") }
@@ -1174,7 +1174,7 @@ object ContainerManager {
             val dxvk = installed.firstOrNull { it.type == "DXVK" }
                 ?: return "DXVK content is not installed"
 
-            val containerDir = File(ctx.filesDir, "container")
+            val containerDir = ContainerRegistry.activeDir(ctx)
             val winePrefix = File(containerDir, ".wine")
             val dstSys32 = File(winePrefix, "drive_c/windows/system32")
             val dstSyswow64 = File(winePrefix, "drive_c/windows/syswow64")
