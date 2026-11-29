@@ -213,7 +213,7 @@ object ShortcutStore {
     fun resolveExe(ctx: Context, exe: String): String {
         val m = Regex("^([A-Za-z]):[\\\\/](.*)$").matchEntire(exe)
         val p = if (m == null || !m.groupValues[1].equals("c", true)) exe
-        else File(ctx.filesDir, "container/.wine/drive_c/" + m.groupValues[2].replace('\\', '/')).path
+        else File(ContainerRegistry.activeDir(ctx), ".wine/drive_c/" + m.groupValues[2].replace('\\', '/')).path
         return findExeIn(p) ?: p
     }
 
