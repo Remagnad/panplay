@@ -287,7 +287,7 @@ fun LauncherApp(
                     // PanVK drives Mali kbase only; warn (not block, an imported driver may differ) when no Mali node exists.
                     if (!File("/dev/mali0").exists() && !File("/dev/mali").exists()) {
                         val w = "Warning: no Mali GPU device (/dev/mali0). PanVK needs a Mali GPU; Vulkan will likely fail on this device."
-                        launcherLog.append(w).append('\\n')
+                        launcherLog.append(w).append('\n')
                         mainHandler.post { addLog(w); android.widget.Toast.makeText(context, w, android.widget.Toast.LENGTH_LONG).show() }
                     }
                     // Controller mapping (shortcut file, exe preset or default) must be set before Wine/X server start.
@@ -307,11 +307,11 @@ fun LauncherApp(
                     launched = true
                     PerfRecorder.start(context, sc, exePath)
                     ContainerManager.runExe(context, exePath, { line ->
-                        if (!gaming) launcherLog.append(line).append('\\n')
+                        if (!gaming) launcherLog.append(line).append('\n')
                         postLog(line)
                     }, sc?.let { ShortcutStore.launchOptions(context, it) })
                 } catch (t: Throwable) {
-                    launcherLog.append("Run error: ${t.message}\\n")
+                    launcherLog.append("Run error: ${t.message}\n")
                     mainHandler.post { addLog("Run error: ${t.message}") }
                 } finally {
                     PerfRecorder.finish(context)
