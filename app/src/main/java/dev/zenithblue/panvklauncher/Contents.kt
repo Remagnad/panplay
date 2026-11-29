@@ -462,6 +462,10 @@ object ContentManager {
             var totalBytes = 0L
             val maxBytes = 3L * 1024L * 1024L * 1024L // 3 GiB
             val maxEntries = 50000
+            // Validate only links created by this extraction. destDir can be an existing Wine
+            // prefix whose app-managed drive links (for example dosdevices/z: -> /) are valid
+            // and must not be reclassified as archive-created traversal.
+            val createdSymlinks = mutableListOf<java.nio.file.Path>()
 
             TarArchiveInputStream(decompressor).use { tarIn ->
                 var entry = tarIn.nextTarEntry
@@ -522,7 +526,10 @@ object ContentManager {
                             }
                             if (linkName.startsWith("/") || File(linkName).isAbsolute) {
                                 if (lenient) {
-                                    // (a) symlink entries whose target is absolute are SKIPPED (not created, not an error)
+                                    // Absolute links from Wine/rootfs archives are intentionally not imported.
+                                    // Remove a stale link at this path from an earlier partial setup; the
+                                    // container setup recreates its small, controlled dosdevices mapping.
+                                    Files.deleteIfExists(target.toPath())
                                 } else {
                                     throw SecurityException("Absolute symlink target for ${entry.name}: $linkName")
                                 }
@@ -538,6 +545,7 @@ object ContentManager {
                                     Files.deleteIfExists(target.toPath())
                                 } catch (_: Exception) {}
                                 android.system.Os.symlink(linkName, target.path)
+                                createdSymlinks.add(target.toPath())
                             }
                         }
                         entry.isDirectory -> {
@@ -581,25 +589,24 @@ object ContentManager {
             try { bis.close() } catch (_: Exception) {}
         }
 
-        // Post-pass: walk destDir and ensure all symlinks resolve under destDir
+        // Post-pass: validate only symlinks created from this archive. Do not scan the whole
+        // destination: container setup may be retrying in an existing prefix with intentional
+        // app-managed drive links (notably .wine/dosdevices/z: -> /).
         val dangling = mutableListOf<java.nio.file.Path>()
-        Files.walk(destDir.toPath()).use { stream ->
-            stream.forEach { path ->
-                if (Files.isSymbolicLink(path)) {
-                    val file = path.toFile()
-                    val targetExists = Files.exists(path)
-                    if (targetExists) {
-                        val canon = file.canonicalPath
-                        if (canon != destCanonical && !canon.startsWith(destPrefix)) {
-                            throw SecurityException("Symlink chain escapes stage: $path -> $canon")
-                        }
-                    } else {
-                        if (lenient) {
-                            dangling.add(path)
-                        } else {
-                            throw SecurityException("Dangling symlink: $path -> ${Files.readSymbolicLink(path)}")
-                        }
-                    }
+        for (path in createdSymlinks) {
+            if (!Files.isSymbolicLink(path)) continue
+            val file = path.toFile()
+            val targetExists = Files.exists(path)
+            if (targetExists) {
+                val canon = file.canonicalPath
+                if (canon != destCanonical && !canon.startsWith(destPrefix)) {
+                    throw SecurityException("Symlink chain escapes stage: $path -> $canon")
+                }
+            } else {
+                if (lenient) {
+                    dangling.add(path)
+                } else {
+                    throw SecurityException("Dangling symlink: $path -> ${Files.readSymbolicLink(path)}")
                 }
             }
         }
