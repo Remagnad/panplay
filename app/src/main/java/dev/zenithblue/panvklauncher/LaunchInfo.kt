@@ -38,9 +38,10 @@ object LaunchInfoResolver {
         return LaunchItem(label, shown, versionLabel(c.versionName))
     }
 
-    fun resolve(ctx: Context, sc: Shortcut): LaunchInfo =
-        ContainerRegistry.withContainer(ctx, sc.containerId) {
-            val exe = ShortcutStore.resolveExe(ctx, sc.exe, sc.containerId)
+    fun resolve(ctx: Context, sc: Shortcut): LaunchInfo {
+        val containerId = ShortcutStore.containerForLaunch(ctx, sc)
+        return ContainerRegistry.withContainer(ctx, containerId) {
+            val exe = ShortcutStore.resolveExe(ctx, sc.exe, containerId)
             val ctl = ControllerConfig.resolve(ctx, sc.id, exe)
             val dxvk = item(ctx, "DXVK", "DXVK", "DXVK")
             LaunchInfo(
@@ -55,4 +56,5 @@ object LaunchInfoResolver {
                 arch = if (sc.arch != "auto") sc.arch else (PeInfo.arch(exe) ?: "unknown")
             )
         }
+    }
 }
