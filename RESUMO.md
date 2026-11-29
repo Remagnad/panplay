@@ -111,7 +111,7 @@
 - **Segurança de extração:** entradas com caminhos absolutos, `.`, `..`, hardlinks e symlinks são rejeitadas; libarchive também aplica as opções de proteção contra travessia por symlink no destino. O backend grava somente dentro da pasta de extração selecionada.
 - O pFiles foi removido como dependência e como origem do código. `ContainerFileOps.kt` contém as operações de filesystem próprias do PanPlay; `ContainerArchiveBackend.kt` é a ponte Kotlin/JNI para libarchive.
 - O backend antigo `ContainerDocumentsProvider` foi removido. O acesso/edição dos arquivos ocorre pelo gerenciador interno do PanPlay.
-- **Build #130 (29/11/2026):** todos os componentes externos passaram (FEX, DXVK/VKD3D, Box64 WOW64, PulseAudio/ALSA, Mesa Zink e MangoHud); a configuração CMake parou antes de compilar libarchive porque `https://tukaani.org/xz/xz-5.8.4.tar.xz` respondeu HTTP 404. O hash SHA-256 continuou confirmado pelo release oficial; a origem foi alterada para o asset oficial `https://github.com/tukaani-project/xz/releases/download/v5.8.4/xz-5.8.4.tar.xz`, mantendo a versão e o mesmo hash. A validação JNI/libarchive, testes e APK ainda estão pendentes.
+- **Build #132 (29/11/2026):** a URL oficial do XZ funcionou e todos os componentes externos passaram, incluindo verificação de checksums. O Kotlin também compilou. A configuração CMake falhou em `FindLibLZMA`: o módulo tentou repetir `CHECK_LIBRARY_EXISTS` usando o target CMake interno e falhou no teste temporário. Ajustei as variáveis de detecção também no escopo normal (além do cache) para impedir as sondagens redundantes. Próximo build deve validar se a configuração passa e se libarchive/JNI compilam; testes e APK continuam pendentes.
 
 ## Organização das mudanças em branches
 
