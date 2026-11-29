@@ -64,6 +64,11 @@ set(LIBLZMA_INCLUDE_DIR "${panplay_xz_SOURCE_DIR}/src/liblzma/api" CACHE PATH ""
 set(LIBLZMA_INCLUDE_DIRS "${panplay_xz_SOURCE_DIR}/src/liblzma/api" CACHE PATH "" FORCE)
 set(LIBLZMA_LIBRARY LibLZMA::LibLZMA CACHE STRING "" FORCE)
 set(LIBLZMA_LIBRARIES LibLZMA::LibLZMA CACHE STRING "" FORCE)
+# The three required symbols are part of the liblzma target built immediately above.
+# Mark the checks satisfied so FindLibLZMA does not try to link-test a CMake target alias as a file path.
+set(LIBLZMA_HAS_AUTO_DECODER TRUE CACHE INTERNAL "" FORCE)
+set(LIBLZMA_HAS_EASY_ENCODER TRUE CACHE INTERNAL "" FORCE)
+set(LIBLZMA_HAS_LZMA_PRESET TRUE CACHE INTERNAL "" FORCE)
 
 set(ENABLE_OPENSSL OFF CACHE BOOL "" FORCE)
 set(ENABLE_MBEDTLS OFF CACHE BOOL "" FORCE)
