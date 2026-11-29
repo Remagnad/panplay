@@ -65,7 +65,7 @@ jobs:
             echo "::error::Configure all four PANPLAY_DEBUG_KEYSTORE_* / PANPLAY_DEBUG_KEY_* secrets together."
             exit 1
           fi
-          KEYSTORE="$HOME/.android/panplay-debug.keystore"
+          KEYSTORE="$HOME/.android/panplay-debug.p12"
           mkdir -p "$HOME/.android"
           printf '%s' "$PANPLAY_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
           keytool -list -keystore "$KEYSTORE" -storepass "$PANPLAY_DEBUG_KEYSTORE_PASSWORD" -alias "$PANPLAY_DEBUG_KEY_ALIAS" >/dev/null
