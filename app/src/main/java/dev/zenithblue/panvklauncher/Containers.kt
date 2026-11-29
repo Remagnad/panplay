@@ -98,13 +98,14 @@ object ContainerManager {
                 return Result.failure(IllegalStateException(msg))
             }
             state = State.SETTING_UP
-            if (dir.exists() && !marker.isFile) {
+            if (!marker.isFile) {
+                // Rebuild only Wine's partial prefix. The container root may already contain game files
+                // copied by the user, so never delete the entire profile directory during setup.
                 try {
-                    ContentManager.deleteTree(dir)
+                    ContentManager.deleteTree(File(dir, ".wine"))
+                    File(dir, "container.json").delete()
+                    marker.delete()
                 } catch (t: Throwable) {
-                    try {
-                        ContentManager.deleteTree(dir)
-                    } catch (_: Exception) {}
                     state = State.IDLE
                     return Result.failure(t)
                 }
@@ -122,10 +123,7 @@ object ContainerManager {
                 ?: throw IllegalStateException("No Proton content installed")
             val fex = installed.firstOrNull { it.type == "FEXCore" }
 
-            if (dir.exists()) {
-                ContentManager.deleteTree(dir)
-            }
-            if (!dir.mkdirs()) {
+            if (!dir.exists() && !dir.mkdirs()) {
                 throw IOException("Failed to create container directory: ${dir.absolutePath}")
             }
 
@@ -179,12 +177,16 @@ object ContainerManager {
                 marker.createNewFile()
                 Result.success(Unit)
             } else {
-                ContentManager.deleteTree(dir)
+                ContentManager.deleteTree(winePrefix)
+                File(dir, "container.json").delete()
+                marker.delete()
                 Result.failure(IOException("wine wineboot -u failed (exitCode=$exitCode, system32=${system32.isDirectory}, systemReg=${systemReg.isFile})"))
             }
         } catch (t: Throwable) {
             try {
-                ContentManager.deleteTree(dir)
+                ContentManager.deleteTree(winePrefix)
+                File(dir, "container.json").delete()
+                marker.delete()
             } catch (_: Exception) {}
             Result.failure(t)
         } finally {
