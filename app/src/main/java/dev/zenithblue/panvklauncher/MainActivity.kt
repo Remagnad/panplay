@@ -758,6 +758,29 @@ fun LauncherApp(
                 onStop = { stopWine() },
                 onLaunch = { runShortcut(it) }
             )
+            AppTab.Drives -> ContainerDrivesScreen(
+                containerReady = isContainerSetup,
+                wineRunning = isWineRunning,
+                storageAccess = StorageAccess.granted(context),
+                onOpenCDrive = { openContainerDocuments(context, "drive-c") },
+                onOpenDownloads = { openContainerDocuments(context, "drive-d") },
+                onOpenSharedStorage = { openContainerDocuments(context, "drive-e") },
+                onOpenContainer = { openContainerDocuments(context, "container") },
+                onRequestStorageAccess = {
+                    if (!StorageAccess.granted(context)) {
+                        pendingStoragePath = null
+                        showStorageDialog = true
+                    }
+                }
+            )
+            AppTab.Explorer -> ContainerExplorerScreen(
+                canStart = hasProton && hasImagefs,
+                busy = wineBusy,
+                running = isWineRunning,
+                runningName = runningName,
+                onStart = { runExplorer() },
+                onStop = { stopWine() }
+            )
             AppTab.Controls -> ControlsScreen(onLog = { addLog(it) })
             AppTab.Components -> ComponentsScreen(
                 catalog = ContentManager.CATALOG,

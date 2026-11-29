@@ -95,3 +95,21 @@
 - Em Settings > Graphics, um interruptor rápido ativa/desativa o overlay global (padrão ligado; a mudança vale para novos jogos iniciados). O botão MangoHud options abre a página detalhada; ambos usam a mesma preferência persistida `enabled`. No arranque gráfico, o PanPlay cria `MangoHud.conf` e um manifesto Vulkan implícito no container Wine. Como Zink apresenta por Vulkan, a camada MangoHud também mede jogos OpenGL renderizados via Zink; o DXVK HUD não participa nesse caminho.
 - FPS, frame time, CPU, RAM e bateria ficam disponíveis. As opções de carga da GPU/VRAM são explicitamente marcadas indisponíveis com o PanVK RC3 atualmente empacotado, porque ele não exporta `PANVK_GPU_STATS`; não prometemos esses contadores até atualizar o driver.
 - **CI pendente:** instalar `libxkbcommon-dev`, compilar e validar o WCP MangoHud, piná-lo no manifesto temporário do job e exigir `assets/components/MangoHud-0.8.4-1.wcp` dentro do APK.
+
+
+## Acesso aos drives e ao Wine Explorer pela navegação principal
+
+- Adicionadas as abas principais **Drives** e **Explorer** junto de Games, Drivers e Components.
+- A aba Drives abre o DocumentsProvider do PanPlay no C: interno ou em D: Downloads e E: armazenamento compartilhado. O DocumentsProvider permite navegar, criar, editar, renomear e apagar arquivos sem iniciar o processo Wine.
+- D: e E: só são publicados pelo DocumentsProvider quando o app tem a permissão Android de acesso a todos os arquivos. Sem ela, a tela oferece o fluxo de concessão de permissão.
+- A raiz do container também continua disponível para acessar o prefixo completo e os links em `.wine/dosdevices`. O Z: aponta para a raiz Android, que não é exposta como drive editável.
+- A edição do C: e do container completo fica desativada enquanto Wine está em execução, para evitar alterações concorrentes no prefixo.
+- A aba Explorer reutiliza `ContainerManager.runExplorer()` e inicia `wine explorer /desktop=shell,1280x720` com o display gráfico. O fluxo prepara o container quando necessário e não inicia nenhum jogo.
+- O atalho antigo em Settings continua disponível; os novos acessos também ficam na navegação principal.
+- **Validação pendente:** compilar o APK e testar no tablet a abertura dos roots C:, D: e E:, criar/renomear/apagar arquivos e iniciar/sair do Explorer sem jogo.
+
+## Organização das mudanças em branches
+
+- Em 28/11/2026, foi criada a branch `superjail` a partir de `main`, com um único commit de seleção limpa das mudanças de alinhamento da janela, modos Absolute/Trackpad e MangoHud. Ela não contém o workflow de build, scripts de compilação, manifesto de componentes, resumo ou as correções de clique antigas.
+- A mesma seleção foi copiada para a branch `jailbot-s1`, nomeada em referência ao Jailbot e à primeira temporada de Superjail. Ambas as branches apontam para o mesmo commit de limpeza.
+- A branch de desenvolvimento `fix/mouse-pointer-events` permanece separada e recebe este registro para manter o histórico completo do trabalho.
