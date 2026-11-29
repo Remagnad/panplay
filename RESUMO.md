@@ -155,3 +155,4 @@
 - Quando o modo lenient ignora um link absoluto do arquivo, também remove um link antigo no mesmo caminho. Depois disso, `Containers.setup()` recria os mapeamentos permitidos de C:, Z:, D: e E: com os destinos definidos pelo app.
 - As demais barreiras permanecem: caminhos de entrada precisam ficar lexicalmente dentro do destino; diretórios-pai precisam resolver canonicamente dentro dele; arquivos normais não podem atravessar symlinks externos; symlinks relativos criados agora são validados após a extração. Links absolutos continuam proibidos fora do modo lenient.
 - **Validação pendente:** a nova CI deve compilar o APK; no tablet, repetir a criação do segundo container, aguardar `wineboot` e iniciar um jogo usando esse perfil. A correção só estará confirmada após esse teste real.
+- A lista de links criados é mantida no escopo do método, antes do bloco `try/finally`, para que a validação posterior possa consultá-la depois de o stream ser fechado.
