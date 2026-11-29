@@ -29,6 +29,15 @@ fun sha256Of(f: File): String {
 val panvkSoProp = providers.gradleProperty("panvkSo").orNull
 val panvkSoFile = if (panvkSoProp != null) file(panvkSoProp) else pinnedCache
 
+val panplayKeystoreFile = providers.environmentVariable("PANPLAY_KEYSTORE_FILE").orNull
+val panplayKeystorePassword = providers.environmentVariable("PANPLAY_KEYSTORE_PASSWORD").orNull
+val panplayKeyAlias = providers.environmentVariable("PANPLAY_KEY_ALIAS").orNull
+val panplayKeyPassword = providers.environmentVariable("PANPLAY_KEY_PASSWORD").orNull
+val panplaySigningValues = listOf(panplayKeystoreFile, panplayKeystorePassword, panplayKeyAlias, panplayKeyPassword)
+if (panplaySigningValues.any { it != null } && panplaySigningValues.any { it.isNullOrBlank() }) {
+    throw GradleException("PANPLAY_KEYSTORE_FILE, PANPLAY_KEYSTORE_PASSWORD, PANPLAY_KEY_ALIAS and PANPLAY_KEY_PASSWORD must be set together")
+}
+
 val checkPanvkSo = tasks.register("checkPanvkSo") {
     inputs.property("panvkSoPath", panvkSoFile.absolutePath)
     inputs.property("pinnedSha", pinnedSha)
@@ -85,9 +94,16 @@ android {
         }
     }
 
-    // Release APK is the debug build (debug key keeps upgrades working). AGP signs v2-only at minSdk 28;
-    // some installers report "invalid package" for that, so also add v1 (JAR) and v3 signatures.
+    // The CI workflow injects a persistent keystore from repository Actions secrets. Local builds
+    // keep the standard Gradle debug keystore unless the same environment variables are provided.
     signingConfigs.getByName("debug") {
+        if (panplayKeystoreFile != null) {
+            storeFile = file(panplayKeystoreFile)
+            storePassword = panplayKeystorePassword
+            keyAlias = panplayKeyAlias
+            keyPassword = panplayKeyPassword
+        }
+        // Keep v1/v2/v3 for compatibility with older Android package installers.
         enableV1Signing = true
         enableV2Signing = true
         enableV3Signing = true
