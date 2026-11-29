@@ -185,30 +185,37 @@ object ContainerRegistry {
         prefs.edit().putString(KEY_PROFILES, encode(profiles)).apply()
     }
 
-    private fun copyTree(source: File, target: File): Boolean = try {
-        if (Files.isSymbolicLink(source.toPath())) {
-            target.parentFile?.mkdirs()
-            Files.createSymbolicLink(target.toPath(), Files.readSymbolicLink(source.toPath()))
-        } else if (source.isDirectory) {
-            if (!target.isDirectory && !target.mkdirs()) return false
-            val children = source.listFiles() ?: return false
-            children.all { copyTree(it, File(target, it.name)) }
-        } else {
-            target.parentFile?.mkdirs()
-            Files.copy(source.toPath(), target.toPath(), LinkOption.NOFOLLOW_LINKS)
-            true
+    private fun copyTree(source: File, target: File): Boolean {
+        return try {
+            if (Files.isSymbolicLink(source.toPath())) {
+                target.parentFile?.mkdirs()
+                Files.createSymbolicLink(target.toPath(), Files.readSymbolicLink(source.toPath()))
+            } else if (source.isDirectory) {
+                if (!target.isDirectory && !target.mkdirs()) {
+                    false
+                } else {
+                    val children = source.listFiles()
+                    children != null && children.all { copyTree(it, File(target, it.name)) }
+                }
+            } else {
+                target.parentFile?.mkdirs()
+                Files.copy(source.toPath(), target.toPath(), LinkOption.NOFOLLOW_LINKS)
+                true
+            }
+        } catch (_: Exception) {
+            false
         }
-    } catch (_: Exception) {
-        false
     }
 
-    private fun deleteTree(file: File): Boolean = try {
-        if (Files.isSymbolicLink(file.toPath())) Files.deleteIfExists(file.toPath())
-        else if (file.isDirectory) {
-            val children = file.listFiles() ?: return false
-            children.all(::deleteTree) && file.delete()
-        } else file.delete() || !file.exists()
-    } catch (_: Exception) {
-        false
+    private fun deleteTree(file: File): Boolean {
+        return try {
+            if (Files.isSymbolicLink(file.toPath())) Files.deleteIfExists(file.toPath())
+            else if (file.isDirectory) {
+                val children = file.listFiles()
+                children != null && children.all(::deleteTree) && file.delete()
+            } else file.delete() || !file.exists()
+        } catch (_: Exception) {
+            false
+        }
     }
 }
