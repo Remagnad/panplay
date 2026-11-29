@@ -267,6 +267,7 @@ fun LauncherApp(
 
     fun runWineExe(exePath: String, sc: Shortcut? = null, containerId: String = ContainerRegistry.activeId(context)) {
         if (isWineRunning || isSettingUp) return
+        val targetContainerName = ContainerRegistry.list(context).firstOrNull { it.id == containerId }?.name ?: containerId
         isWineRunning = true
         runningName = sc?.name ?: File(exePath).nameWithoutExtension
         scope.launch(Dispatchers.IO) {
@@ -301,7 +302,7 @@ fun LauncherApp(
                         // Game's own size applies to this run only; the saved default stays as it is.
                         DisplayServer.launchOverride = sc.resolution.takeIf { Resolution.parse(it) != null }
                         if (!BuiltinTests.isBuiltin(sc)) ShortcutStore.save(context, sc.copy(lastPlayed = System.currentTimeMillis()))
-                        mainHandler.post { addLog("Launch shortcut '${sc.name}' (${sc.id}) in container '${ContainerRegistry.activeId(context)}'") }
+                        mainHandler.post { addLog("Launch shortcut '${sc.name}' (${sc.id}) in container '$targetContainerName'") }
                     }
                     launched = true
                     PerfRecorder.start(context, sc, exePath)
