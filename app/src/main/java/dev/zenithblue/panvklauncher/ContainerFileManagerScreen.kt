@@ -511,7 +511,7 @@ private fun isInsideRoot(root: File, candidate: File): Boolean = try {
 
 private fun archiveBaseName(name: String): String {
     val lower = name.lowercase()
-    val suffixes = listOf(".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tgz", ".tbz2", ".txz", ".tzst", ".zip", ".7z", ".tar", ".gz", ".bz2", ".xz", ".zst")
+    val suffixes = listOf(".tar.gz", ".tar.xz", ".tgz", ".txz", ".zip", ".7z", ".tar", ".gz", ".xz")
     val suffix = suffixes.firstOrNull { lower.endsWith(it) }
     return (if (suffix != null) name.dropLast(suffix.length) else name.substringBeforeLast('.', name))
         .ifBlank { "Extracted" }
