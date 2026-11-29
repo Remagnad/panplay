@@ -44,6 +44,7 @@ jobs:
           packages: ""
 
       - name: Configure persistent APK signing key
+        id: signing
         env:
           PANPLAY_DEBUG_KEYSTORE_BASE64: ${{ secrets.PANPLAY_DEBUG_KEYSTORE_BASE64 }}
           PANPLAY_DEBUG_KEYSTORE_PASSWORD: ${{ secrets.PANPLAY_DEBUG_KEYSTORE_PASSWORD }}
@@ -57,7 +58,7 @@ jobs:
             if [ -n "${!name}" ]; then present=$((present + 1)); fi
           done
           if [ "$present" -eq 0 ]; then
-            echo "PANPLAY_SIGNING_CONFIGURED=false" >> "$GITHUB_ENV"
+            echo "configured=false" >> "$GITHUB_OUTPUT"
             echo "::warning::Persistent APK signing key is not configured. The build and tests will run, but no installable APK artifact will be published."
             exit 0
           fi
@@ -74,9 +75,8 @@ jobs:
             echo "PANPLAY_KEYSTORE_PASSWORD=$PANPLAY_DEBUG_KEYSTORE_PASSWORD"
             echo "PANPLAY_KEY_ALIAS=$PANPLAY_DEBUG_KEY_ALIAS"
             echo "PANPLAY_KEY_PASSWORD=$PANPLAY_DEBUG_KEY_PASSWORD"
-            echo "PANPLAY_SIGNING_CONFIGURED=true"
           } >> "$GITHUB_ENV"
-
+          echo "configured=true" >> "$GITHUB_OUTPUT"
       - name: Install Android and cross-build dependencies
         run: |
           sudo apt-get update
@@ -322,7 +322,7 @@ jobs:
           PY
 
       - name: Upload full APK
-        if: env.PANPLAY_SIGNING_CONFIGURED == 'true'
+        if: steps.signing.outputs.configured == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: panplay-full-debug-${{ github.sha }}
@@ -332,7 +332,7 @@ jobs:
           retention-days: 14
 
       - name: Skip publishing APK until persistent signing is configured
-        if: env.PANPLAY_SIGNING_CONFIGURED != 'true'
+        if: steps.signing.outputs.configured != 'true'
         run: |
           echo "Build/tests completed, but no APK was published because the persistent signing key is not configured."
           echo "See docs/APK-SIGNING.md and configure the four PANPLAY_DEBUG_KEY_* repository Actions secrets."
