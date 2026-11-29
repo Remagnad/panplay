@@ -12,7 +12,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Gamepad
-import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Memory
@@ -40,8 +39,7 @@ import androidx.compose.ui.unit.dp
 
 enum class AppTab(val title: String, val icon: ImageVector) {
     Games("Games", Icons.Rounded.SportsEsports),
-    Drives("Drives", Icons.Rounded.FolderOpen),
-    Explorer("Explorer", Icons.Rounded.Folder),
+    Containers("Containers", Icons.Rounded.FolderOpen),
     Controls("Controls", Icons.Rounded.Gamepad),
     Components("Components", Icons.Rounded.Inventory2),
     Drivers("Drivers", Icons.Rounded.Memory),
