@@ -91,8 +91,9 @@ set(ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
 
 FetchContent_Declare(panplay_libarchive
     GIT_REPOSITORY https://github.com/libarchive/libarchive.git
-    GIT_TAG v3.8.11
-    GIT_SHALLOW TRUE
+    # Signed upstream v3.8.11 tag resolves to this immutable commit.
+    GIT_TAG 03036ffa409a2aa1c5bbad35be2202641a040fda
+    GIT_SHALLOW FALSE
 )
 FetchContent_MakeAvailable(panplay_libarchive)
 
