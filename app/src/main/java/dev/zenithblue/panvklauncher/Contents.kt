@@ -427,6 +427,10 @@ object ContentManager {
     fun extractTar(input: InputStream, destDir: File, lenient: Boolean = false) {
         val destCanonical = destDir.canonicalPath
         val destPrefix = destCanonical + File.separator
+        // Validate only links created by this extraction. destDir can be an existing Wine
+        // prefix whose app-managed drive links (for example dosdevices/z: -> /) are valid
+        // and must not be reclassified as archive-created traversal.
+        val createdSymlinks = mutableListOf<java.nio.file.Path>()
 
         val bis = BufferedInputStream(input)
         try {
@@ -462,10 +466,6 @@ object ContentManager {
             var totalBytes = 0L
             val maxBytes = 3L * 1024L * 1024L * 1024L // 3 GiB
             val maxEntries = 50000
-            // Validate only links created by this extraction. destDir can be an existing Wine
-            // prefix whose app-managed drive links (for example dosdevices/z: -> /) are valid
-            // and must not be reclassified as archive-created traversal.
-            val createdSymlinks = mutableListOf<java.nio.file.Path>()
 
             TarArchiveInputStream(decompressor).use { tarIn ->
                 var entry = tarIn.nextTarEntry
