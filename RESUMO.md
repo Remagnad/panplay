@@ -113,3 +113,10 @@
 - Em 28/11/2026, foi criada a branch `superjail` a partir de `main`, com um único commit de seleção limpa das mudanças de alinhamento da janela, modos Absolute/Trackpad e MangoHud. Ela não contém o workflow de build, scripts de compilação, manifesto de componentes, resumo ou as correções de clique antigas.
 - A mesma seleção foi copiada para a branch `jailbot-s1`, nomeada em referência ao Jailbot e à primeira temporada de Superjail. Ambas as branches apontam para o mesmo commit de limpeza.
 - A branch de desenvolvimento `fix/mouse-pointer-events` permanece separada e recebe este registro para manter o histórico completo do trabalho.
+
+
+## Correções do acesso ao C: e do Wine Explorer
+
+- Corrigido o lançamento do gerenciador Android: agora ele recebe um URI de documento do tipo diretório (Document.MIME_TYPE_DIR) apontando para o ID específico do drive, em vez de um URI de raiz genérico. Isso evita que o app de arquivos ignore o C: solicitado e abra a localização padrão, como Downloads.
+- O botão Explorer agora executa wine explorer /e, /root,C:\\, abrindo uma janela real do Windows Explorer diretamente na raiz C:. A execução continua sob o ciclo gráfico normal e deve permanecer ativa enquanto a janela estiver aberta; não usa mais somente o desktop virtual sem uma pasta inicial.
+- **Validação pendente:** CI compila o APK; no tablet, confirmar que C: abre drive_c (Windows, Program Files, users) e que Explorer permanece aberto até o usuário fechar ou tocar em Stop Wine.

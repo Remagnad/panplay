@@ -192,9 +192,13 @@ class ContainerDocumentsProvider : DocumentsProvider() {
 
 /** Open a registered PanPlay DocumentsProvider root in the Android Files app. */
 fun openContainerDocuments(context: Context, rootId: String) {
-    val uri = DocumentsContract.buildRootUri("dev.zenithblue.panvklauncher.documents", rootId)
+    val documentId = if (rootId == "container") "root" else rootId
+    val uri = DocumentsContract.buildDocumentUri(
+        "dev.zenithblue.panvklauncher.documents",
+        documentId
+    )
     val intent = Intent(Intent.ACTION_VIEW)
-        .setDataAndType(uri, Root.MIME_TYPE_ITEM)
+        .setDataAndType(uri, Document.MIME_TYPE_DIR)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
     val opened = listOf("com.google.android.documentsui", "com.android.documentsui", null).any { packageName ->
         runCatching {
@@ -202,6 +206,6 @@ fun openContainerDocuments(context: Context, rootId: String) {
         }.isSuccess
     }
     if (!opened) {
-        Toast.makeText(context, "Open the Files app and select the PanPlay drive.", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, "No file manager can open this PanPlay folder.", Toast.LENGTH_LONG).show()
     }
 }

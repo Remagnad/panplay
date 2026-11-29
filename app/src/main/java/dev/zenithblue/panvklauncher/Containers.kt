@@ -894,7 +894,14 @@ object ContainerManager {
     }
 
     fun runExplorer(ctx: Context, onLine: (String) -> Unit = {}): Int {
-        return run(ctx, listOf("explorer", "/desktop=shell,1280x720"), onLine = onLine, graphics = true)
+        // Open a real Explorer window at the Wine C: root. The shell-only virtual desktop
+        // command can exit without leaving a browsable file-manager window on stripped prefixes.
+        return run(
+            ctx,
+            listOf("explorer", "/e,", "/root,C:\\"),
+            onLine = onLine,
+            graphics = true
+        )
     }
 
     /** .reg header check: "Windows Registry Editor Version 5.00" (UTF-16LE or UTF-8, optional BOM) or "REGEDIT4". */
