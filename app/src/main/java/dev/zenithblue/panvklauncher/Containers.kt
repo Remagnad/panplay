@@ -35,6 +35,7 @@ object ContainerManager {
     private var state = State.IDLE
     private var stopRequested = false
     private var currentProcess: Process? = null
+    @Volatile private var runningContainerId: String? = null
 
     /** Last real (non-registry) Wine run: log file, env, exit code. Read by [SessionLogs] after the run returns. */
     class RunInfo(val logFile: File, val startMs: Long, val command: List<String>, val env: Map<String, String>) {
@@ -674,6 +675,7 @@ object ContainerManager {
                 return -1
             }
             state = State.RUNNING
+            runningContainerId = ContainerRegistry.activeId(ctx)
             stopRequested = false
             userStopped = false
             currentProcess = null
@@ -778,6 +780,7 @@ object ContainerManager {
                     state = State.IDLE
                     stopRequested = false
                 }
+                runningContainerId = null
             }
         }
     }
@@ -946,25 +949,29 @@ object ContainerManager {
         return n
     }
 
-    fun stop(ctx: Context) = synchronized(lifecycleLock) {
-        if (state != State.RUNNING) {
-            return
-        }
-        state = State.STOPPING
-        stopRequested = true
-        userStopped = true
-        // Order matters for a clean exit: wineserver -k first (Wine tears its clients down while the X server
-        // still answers), then the launcher process, then anything left, and only then the X server.
-
-        try {
-            wineserver(ctx, "-k", 10)
-            currentProcess?.let { try { it.destroyForcibly() } catch (_: Exception) {} }
-            killPrefixProcesses(ctx)
-            DisplayServer.stopOwned()
-        } finally {
-            currentProcess = null
-            // Latch and STOPPING stay until run() returns. Clearing them here
-            // lets that owner start Wine after Stop during DisplayServer.prepare.
+    fun stop(ctx: Context) {
+        // Stop can be called from the UI thread, which has no per-game ThreadLocal scope.
+        // Re-enter the exact profile owned by the currently running Wine process.
+        val targetContainer = synchronized(lifecycleLock) { runningContainerId }
+        ContainerRegistry.withContainer(ctx, targetContainer) {
+            synchronized(lifecycleLock) {
+                if (state != State.RUNNING) return@synchronized
+                state = State.STOPPING
+                stopRequested = true
+                userStopped = true
+                // Order matters for a clean exit: wineserver -k first (Wine tears its clients down while the X server
+                // still answers), then the launcher process, then anything left, and only then the X server.
+                try {
+                    wineserver(ctx, "-k", 10)
+                    currentProcess?.let { try { it.destroyForcibly() } catch (_: Exception) {} }
+                    killPrefixProcesses(ctx)
+                    DisplayServer.stopOwned()
+                } finally {
+                    currentProcess = null
+                    // Latch and STOPPING stay until run() returns. Clearing them here
+                    // lets that owner start Wine after Stop during DisplayServer.prepare.
+                }
+            }
         }
     }
 
