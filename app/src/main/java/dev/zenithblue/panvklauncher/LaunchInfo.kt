@@ -38,20 +38,21 @@ object LaunchInfoResolver {
         return LaunchItem(label, shown, versionLabel(c.versionName))
     }
 
-    fun resolve(ctx: Context, sc: Shortcut): LaunchInfo {
-        val exe = ShortcutStore.resolveExe(ctx, sc.exe)
-        val ctl = ControllerConfig.resolve(ctx, sc.id, exe)
-        val dxvk = item(ctx, "DXVK", "DXVK", "DXVK")
-        return LaunchInfo(
-            rootfs = item(ctx, "imagefs", "Rootfs", "imagefs", useDescription = true),
-            wine = item(ctx, "Proton", "Wine", "Proton Wine"),
-            fex = item(ctx, "FEXCore", "FEX", "FEXCore"),
-            dxvk = dxvk,
-            dxvkEnabled = ContainerManager.isDxvkEnabled(ctx),
-            controller = LaunchItem("Controller", ctl.name, "output: ${ctl.output}"),
-            exePath = exe,
-            exeExists = File(exe).exists(),
-            arch = if (sc.arch != "auto") sc.arch else (PeInfo.arch(exe) ?: "unknown")
-        )
-    }
+    fun resolve(ctx: Context, sc: Shortcut): LaunchInfo =
+        ContainerRegistry.withContainer(ctx, sc.containerId) {
+            val exe = ShortcutStore.resolveExe(ctx, sc.exe, sc.containerId)
+            val ctl = ControllerConfig.resolve(ctx, sc.id, exe)
+            val dxvk = item(ctx, "DXVK", "DXVK", "DXVK")
+            LaunchInfo(
+                rootfs = item(ctx, "imagefs", "Rootfs", "imagefs", useDescription = true),
+                wine = item(ctx, "Proton", "Wine", "Proton Wine"),
+                fex = item(ctx, "FEXCore", "FEX", "FEXCore"),
+                dxvk = dxvk,
+                dxvkEnabled = ContainerManager.isDxvkEnabled(ctx),
+                controller = LaunchItem("Controller", ctl.name, "output: ${ctl.output}"),
+                exePath = exe,
+                exeExists = File(exe).exists(),
+                arch = if (sc.arch != "auto") sc.arch else (PeInfo.arch(exe) ?: "unknown")
+            )
+        }
 }
