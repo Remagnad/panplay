@@ -19,6 +19,8 @@ object ContainerRegistry {
     private const val DEFAULT_ID = "default"
     private const val DEFAULT_NAME = "default container"
     private val lock = Any()
+    // Per-thread scope used while a game launches in its assigned prefix. It never changes the user's global selection.
+    private val scopedActiveId = ThreadLocal<String?>()
 
     fun ensure(context: Context) = synchronized(lock) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -78,11 +80,32 @@ object ContainerRegistry {
 
     fun activeId(context: Context): String {
         ensure(context)
+        scopedActiveId.get()?.let { scoped ->
+            require(list(context).any { it.id == scoped }) { "Unknown scoped container: $scoped" }
+            return scoped
+        }
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_ACTIVE, null) ?: list(context).first().id
     }
 
     fun activeDir(context: Context): File = directory(context, activeId(context))
+
+    /**
+     * Run a synchronous operation against one container without changing the globally selected profile.
+     * ContainerManager's process/setup methods are synchronous on their worker thread, so this scope also
+     * keeps every activeDir() lookup consistent throughout a complete game launch.
+     */
+    fun <T> withContainer(context: Context, id: String?, action: () -> T): T {
+        val selected = id?.takeIf { it.isNotBlank() } ?: activeId(context)
+        require(list(context).any { it.id == selected }) { "Unknown container: $selected" }
+        val previous = scopedActiveId.get()
+        scopedActiveId.set(selected)
+        return try {
+            action()
+        } finally {
+            if (previous == null) scopedActiveId.remove() else scopedActiveId.set(previous)
+        }
+    }
 
     fun directory(context: Context, id: String): File {
         ensure(context)
