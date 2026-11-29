@@ -213,8 +213,10 @@ object ContainerFileOps {
     private fun extractSevenZip(archive: File, destination: File, onEntry: (String) -> Unit): Int {
         var failed = 0
         SevenZFile.builder().setFile(archive).setMaxMemoryLimitKiB(256 * 1024).get().use { seven ->
-            for (entry in seven.entries) {
+            while (true) {
                 checkCancelled()
+                // 7z entry contents are available only after advancing the reader to that entry.
+                val entry = seven.nextEntry ?: break
                 val target = safeTarget(destination.canonicalFile, entry.name ?: continue)
                 if (target == null) { failed++; continue }
                 try {
