@@ -529,9 +529,12 @@ private fun uniqueDirectory(parent: File, name: String): File {
 
 private fun uniqueFile(parent: File, name: String): File {
     var target = File(parent, name)
+    val dot = name.lastIndexOf('.')
+    val base = if (dot > 0) name.substring(0, dot) else name
+    val extension = if (dot > 0) name.substring(dot) else ""
     var index = 1
     while (target.exists() || Files.isSymbolicLink(target.toPath())) {
-        target = File(parent, "Archive ($index).zip")
+        target = File(parent, "$base ($index)$extension")
         index++
     }
     return target
