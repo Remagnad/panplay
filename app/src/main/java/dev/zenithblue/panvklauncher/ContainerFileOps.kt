@@ -17,10 +17,9 @@ object ContainerFileOps {
         if (!file.isFile) return false
         val name = file.name.lowercase()
         return listOf(
-            ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tgz", ".tbz2", ".txz", ".tzst",
+            ".tar.gz", ".tgz", ".tar.xz", ".txz",
             ".zip", ".jar", ".apk", ".epub", ".7z", ".rar", ".tar",
-            ".gz", ".xz", ".cab", ".iso", ".lzh", ".lha",
-            ".arj", ".cpio", ".wim", ".xar"
+            ".gz", ".xz", ".cab", ".iso", ".cpio", ".wim", ".xar"
         ).any { name.endsWith(it) }
     }
 
