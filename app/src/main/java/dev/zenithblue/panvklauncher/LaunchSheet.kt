@@ -62,6 +62,9 @@ fun LaunchSheet(
     val ctx = LocalContext.current
     var ctlRev by remember { mutableStateOf(0) }
     var editCtl by remember { mutableStateOf(false) }
+    var containerId by remember(game.id, containers) {
+        mutableStateOf(game.containerId.takeIf { id -> id.isBlank() || containers.any { it.id == id } } ?: "")
+    }
     val info = remember(game.id, game.exe, game.arch, ctlRev, containerId) {
         LaunchInfoResolver.resolve(ctx, game.copy(containerId = containerId))
     }
@@ -74,7 +77,6 @@ fun LaunchSheet(
     }
     var fexMode by remember(game.id) { mutableStateOf(Box64Presets.resolve(Box64Presets.modeFor(game))) }
     var audio by remember(game.id) { mutableStateOf(game.audio) }
-    var containerId by remember(game.id) { mutableStateOf(game.containerId) }
     val activeContainer = remember(containers) {
         containers.firstOrNull { it.id == ContainerRegistry.activeId(ctx) }
     }
@@ -92,7 +94,7 @@ fun LaunchSheet(
         info.missing.forEach { add("${it.label} is not installed. Install it in Components.") }
         if (!info.exeExists) add("Executable not found on this device.")
         if (busy) add("Wine is already running. Stop it first.")
-        if (info.arch == "i386") ContainerRegistry.withContainer(ctx, containerId) {
+        if (info.arch == "i386") ContainerRegistry.withContainer(ctx, ShortcutStore.containerForLaunch(ctx, game.copy(containerId = containerId))) {
             ContainerManager.wow64Problem(ctx)
         }?.let { add(it) }
     }
