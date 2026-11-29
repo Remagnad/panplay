@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Monitor
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -53,10 +52,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.io.File
 
-private fun openContainerInFileManager(ctx: android.content.Context) {
-    openContainerDocuments(ctx, "container")
-}
-
 /** App + Wine settings. Replaces the old "Wine" tab: every action it had is here. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -84,7 +79,6 @@ fun SettingsScreen(
     onToggleShm: (Boolean) -> Unit,
     onOpenDisplay: () -> Unit,
     onOpenScreen: () -> Unit,
-    onLaunchExplorer: () -> Unit,
     onRunCmdVer: () -> Unit,
     onPickExe: () -> Unit,
     onRunManualExe: (String) -> Unit,
@@ -107,17 +101,6 @@ fun SettingsScreen(
         ?.let { versionLabel(it) } ?: "not installed"
 
     PageList {
-        item { SectionTitle("Wine container") }
-        item {
-            SettingsCard {
-                Text("Browse drive_c in the Files app (enable Show hidden files for .wine)", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                val ctx = androidx.compose.ui.platform.LocalContext.current
-                Button(onClick = { openContainerInFileManager(ctx) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp)); Text("Open Wine container in file manager")
-                }
-            }
-        }
         item { SectionTitle("Wine environment") }
         item {
             SettingsCard {
@@ -302,10 +285,6 @@ fun SettingsScreen(
         item {
             SettingsCard {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = onLaunchExplorer, enabled = actionEnabled, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp)); Text("Explorer")
-                    }
                     FilledTonalButton(onClick = onRunCmdVer, enabled = actionEnabled, modifier = Modifier.heightIn(min = 48.dp)) {
                         Icon(Icons.Rounded.Terminal, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp)); Text("wine cmd /c ver")
