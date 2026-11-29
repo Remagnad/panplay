@@ -99,6 +99,7 @@ android {
     signingConfigs.getByName("debug") {
         if (panplayKeystoreFile != null) {
             storeFile = file(panplayKeystoreFile)
+            storeType = "PKCS12"
             storePassword = panplayKeystorePassword
             keyAlias = panplayKeyAlias
             keyPassword = panplayKeyPassword
