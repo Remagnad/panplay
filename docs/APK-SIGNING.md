@@ -10,7 +10,7 @@ Run this on a trusted machine and back up the resulting `.p12` file and its pass
 
 `keytool -genkeypair -v -storetype PKCS12 -keystore panplay-debug.p12 -alias panplay -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=PanPlay Debug"`
 
-Use the same password for the PKCS12 keystore and key when prompted. Do not commit or publicly share the `.p12` file.
+Use the same password for the PKCS12 keystore and key when prompted. Do not commit or publicly share the `.p12` file. Gradle is configured with `storeType = "PKCS12"` so the format does not depend on the host JDK default.
 
 Convert it to Base64:
 
