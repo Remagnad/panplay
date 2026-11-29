@@ -19,7 +19,7 @@ object ContainerFileOps {
         return listOf(
             ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tgz", ".tbz2", ".txz", ".tzst",
             ".zip", ".jar", ".apk", ".epub", ".7z", ".rar", ".tar",
-            ".gz", ".bz2", ".xz", ".zst", ".cab", ".iso", ".lzh", ".lha",
+            ".gz", ".xz", ".cab", ".iso", ".lzh", ".lha",
             ".arj", ".cpio", ".wim", ".xar"
         ).any { name.endsWith(it) }
     }
@@ -53,11 +53,21 @@ object ContainerFileOps {
                     try {
                         Files.move(source.toPath(), target.toPath())
                     } catch (_: IOException) {
-                        copyTree(source, target)
-                        deleteTree(source)
+                        try {
+                            copyTree(source, target)
+                            deleteTree(source)
+                        } catch (error: Exception) {
+                            deleteTree(target)
+                            throw error
+                        }
                     }
                 } else {
-                    copyTree(source, target)
+                    try {
+                        copyTree(source, target)
+                    } catch (error: Exception) {
+                        deleteTree(target)
+                        throw error
+                    }
                 }
             } catch (_: Exception) {
                 failed++
