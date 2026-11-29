@@ -32,15 +32,20 @@ object ContainerRegistry {
             val legacy = File(context.filesDir, "container")
             val defaultDir = File(root, DEFAULT_ID)
             if (legacy.exists() && !defaultDir.exists()) {
-                val staging = File(root, ".default-migrating")
-                if (staging.exists()) staging.deleteRecursively()
-                if (!copyTree(legacy, staging) || !staging.renameTo(defaultDir)) {
-                    staging.deleteRecursively()
-                    throw IOException("Could not safely migrate the existing Wine container")
+                // Both directories live under filesDir on the same filesystem, so prefer an atomic rename:
+                // this preserves the Wine prefix and symlinks without temporarily duplicating large game data.
+                if (!legacy.renameTo(defaultDir)) {
+                    val staging = File(root, ".default-migrating")
+                    if (staging.exists()) deleteTree(staging)
+                    if (!copyTree(legacy, staging) || !staging.renameTo(defaultDir)) {
+                        deleteTree(staging)
+                        throw IOException("Could not safely migrate the existing Wine container")
+                    }
+                    // Leave the legacy copy in place if safe cleanup fails; never risk following a symlink.
+                    deleteTree(legacy)
                 }
-                legacy.deleteRecursively()
             } else if (!defaultDir.exists()) {
-                defaultDir.mkdirs()
+                if (!defaultDir.mkdirs()) throw IOException("Could not create default container directory")
             }
             if (profiles.none { it.id == DEFAULT_ID }) {
                 profiles = profiles + ContainerProfile(DEFAULT_ID, DEFAULT_NAME)
