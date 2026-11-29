@@ -101,7 +101,7 @@ fun ContainerFileManagerScreen(
         if (pane == null || pane == 1) rightRefresh++
     }
 
-    fun runOperation(action: String, work: () -> String, onComplete: (String) -> Unit = {}) {
+    fun runOperation(action: String, work: () -> String, clearCutClipboardOnSuccess: Boolean = false) {
         if (operationBusy) return
         operationBusy = true
         scope.launch {
@@ -112,7 +112,7 @@ fun ContainerFileManagerScreen(
                 }
             }
             status = result
-            onComplete(result)
+            if (clearCutClipboardOnSuccess && result.startsWith("Moved files")) clipboard = null
             operationBusy = false
             refresh()
         }
@@ -145,15 +145,11 @@ fun ContainerFileManagerScreen(
     fun paste(index: Int) {
         val clip = clipboard ?: return
         val destination = (if (index == 0) left else right).directory
-        runOperation(
-            "Paste",
-            {
-                val failed = ContainerFileOps.transfer(clip.files, destination, clip.move)
-                if (failed == 0) "${if (clip.move) "Moved" else "Copied"} files into ${destination.name.ifBlank { destination.path }}"
-                else "Transfer finished with $failed item(s) failed"
-            },
-            onComplete = { result -> if (clip.move && result.startsWith("Moved files")) clipboard = null }
-        )
+        runOperation("Paste", clearCutClipboardOnSuccess = clip.move) {
+            val failed = ContainerFileOps.transfer(clip.files, destination, clip.move)
+            if (failed == 0) "${if (clip.move) "Moved" else "Copied"} files into ${destination.name.ifBlank { destination.path }}"
+            else "Transfer finished with $failed item(s) failed"
+        }
     }
 
     fun startInput(mode: String, index: Int, target: File? = null) {
