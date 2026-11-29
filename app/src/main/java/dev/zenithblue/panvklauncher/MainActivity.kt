@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -131,6 +132,12 @@ fun LauncherApp(
 
     var selectedTab by remember { mutableStateOf(AppTab.Games) }
     var showLogs by remember { mutableStateOf(false) }
+    var containerProfiles by remember { mutableStateOf(ContainerRegistry.list(context)) }
+    var activeContainerId by remember { mutableStateOf(ContainerRegistry.activeId(context)) }
+    var containerFilesId by remember { mutableStateOf<String?>(null) }
+    BackHandler(enabled = selectedTab == AppTab.Containers && containerFilesId != null) {
+        containerFilesId = null
+    }
     var drivers by remember { mutableStateOf(DriverManager.getDrivers(context)) }
     var selectedDriverId by remember { mutableStateOf(DriverManager.getSelectedDriverId(context)) }
 
@@ -758,29 +765,77 @@ fun LauncherApp(
                 onStop = { stopWine() },
                 onLaunch = { runShortcut(it) }
             )
-            AppTab.Drives -> ContainerDrivesScreen(
-                containerReady = isContainerSetup,
-                wineRunning = isWineRunning,
-                storageAccess = StorageAccess.granted(context),
-                onOpenCDrive = { openContainerDocuments(context, "drive-c") },
-                onOpenDownloads = { openContainerDocuments(context, "drive-d") },
-                onOpenSharedStorage = { openContainerDocuments(context, "drive-e") },
-                onOpenContainer = { openContainerDocuments(context, "container") },
-                onRequestStorageAccess = {
-                    if (!StorageAccess.granted(context)) {
-                        pendingStoragePath = null
-                        showStorageDialog = true
-                    }
+            AppTab.Containers -> {
+                val fileProfile = containerFilesId?.let { id -> containerProfiles.firstOrNull { it.id == id } }
+                if (fileProfile != null) {
+                    ContainerFileManagerScreen(
+                        containerName = fileProfile.name,
+                        containerDir = ContainerRegistry.directory(context, fileProfile.id),
+                        storageAccess = StorageAccess.granted(context),
+                        onBack = { containerFilesId = null },
+                        onRequestStorageAccess = {
+                            pendingStoragePath = null
+                            showStorageDialog = true
+                        }
+                    )
+                } else {
+                    ContainersScreen(
+                        profiles = containerProfiles,
+                        activeId = activeContainerId,
+                        busy = wineBusy,
+                        onSelect = { profile ->
+                            try {
+                                ContainerRegistry.select(context, profile.id)
+                                activeContainerId = profile.id
+                                isContainerSetup = ContainerManager.isSetup(context)
+                                addLog("Selected container: ${profile.name}")
+                            } catch (t: Throwable) {
+                                addLog("Could not select container: ${t.message}")
+                            }
+                        },
+                        onCreate = { name ->
+                            try {
+                                val profile = ContainerRegistry.create(context, name)
+                                containerProfiles = ContainerRegistry.list(context)
+                                ContainerRegistry.select(context, profile.id)
+                                activeContainerId = profile.id
+                                isContainerSetup = ContainerManager.isSetup(context)
+                                addLog("Created and selected container: ${profile.name}")
+                            } catch (t: Throwable) {
+                                addLog("Container creation failed: ${t.message}")
+                            }
+                        },
+                        onOpenFiles = { profile -> containerFilesId = profile.id },
+                        onOpenExplorer = { profile ->
+                            if (!wineBusy) {
+                                ContainerRegistry.select(context, profile.id)
+                                activeContainerId = profile.id
+                                isContainerSetup = ContainerManager.isSetup(context)
+                                runExplorer()
+                            }
+                        },
+                        onRename = { profile, name ->
+                            try {
+                                ContainerRegistry.rename(context, profile.id, name)
+                                containerProfiles = ContainerRegistry.list(context)
+                                addLog("Renamed container: ${profile.name} -> $name")
+                            } catch (t: Throwable) {
+                                addLog("Container rename failed: ${t.message}")
+                            }
+                        },
+                        onDelete = { profile ->
+                            try {
+                                addLog(ContainerRegistry.delete(context, profile.id))
+                                containerProfiles = ContainerRegistry.list(context)
+                                activeContainerId = ContainerRegistry.activeId(context)
+                                isContainerSetup = ContainerManager.isSetup(context)
+                            } catch (t: Throwable) {
+                                addLog("Container deletion failed: ${t.message}")
+                            }
+                        }
+                    )
                 }
-            )
-            AppTab.Explorer -> ContainerExplorerScreen(
-                canStart = hasProton && hasImagefs,
-                busy = wineBusy,
-                running = isWineRunning,
-                runningName = runningName,
-                onStart = { runExplorer() },
-                onStop = { stopWine() }
-            )
+            }
             AppTab.Controls -> ControlsScreen(onLog = { addLog(it) })
             AppTab.Components -> ComponentsScreen(
                 catalog = ContentManager.CATALOG,
@@ -873,7 +928,6 @@ fun LauncherApp(
                     if (err != null) addLog(err) else addLog("Opened display")
                 },
                 onOpenScreen = { openScreen() },
-                onLaunchExplorer = { runExplorer() },
                 onRunCmdVer = { runWineArgs(listOf("cmd", "/c", "ver")) },
                 onPickExe = { launchExePickerWithPermission() },
                 onRunManualExe = { path -> runExeWithPermission(path) },
