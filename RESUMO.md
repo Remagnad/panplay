@@ -97,16 +97,17 @@
 - **CI pendente:** instalar `libxkbcommon-dev`, compilar e validar o WCP MangoHud, piná-lo no manifesto temporário do job e exigir `assets/components/MangoHud-0.8.4-1.wcp` dentro do APK.
 
 
-## Acesso aos drives e ao Wine Explorer pela navegação principal
+## Gerenciamento de containers e arquivos dentro do PanPlay
 
-- Adicionadas as abas principais **Drives** e **Explorer** junto de Games, Drivers e Components.
-- A aba Drives abre o DocumentsProvider do PanPlay no C: interno ou em D: Downloads e E: armazenamento compartilhado. O DocumentsProvider permite navegar, criar, editar, renomear e apagar arquivos sem iniciar o processo Wine.
-- D: e E: só são publicados pelo DocumentsProvider quando o app tem a permissão Android de acesso a todos os arquivos. Sem ela, a tela oferece o fluxo de concessão de permissão.
-- A raiz do container também continua disponível para acessar o prefixo completo e os links em `.wine/dosdevices`. O Z: aponta para a raiz Android, que não é exposta como drive editável.
-- A edição do C: e do container completo fica desativada enquanto Wine está em execução, para evitar alterações concorrentes no prefixo.
-- A aba Explorer reutiliza `ContainerManager.runExplorer()` e inicia `wine explorer /desktop=shell,1280x720` com o display gráfico. O fluxo prepara o container quando necessário e não inicia nenhum jogo.
-- O atalho antigo em Settings continua disponível; os novos acessos também ficam na navegação principal.
-- **Validação pendente:** compilar o APK e testar no tablet a abertura dos roots C:, D: e E:, criar/renomear/apagar arquivos e iniciar/sair do Explorer sem jogo.
+- A navegação principal agora possui uma única aba **Containers**. As antigas abas Drives e Explorer foram removidas, assim como os atalhos equivalentes do Files Android em Settings.
+- O primeiro uso migra o diretório legado `filesDir/container` para `filesDir/containers/default`, preservando arquivos, prefixo Wine e links simbólicos. O perfil inicial aparece como **default container**. O registro mantém IDs independentes dos nomes, suporta criação, renomeação, seleção e exclusão; não permite excluir o último container.
+- Jogos e ferramentas Wine usam o container selecionado. Cada perfil possui seu próprio `.wine`, configuração, cache e prefixo. Abrir Explorer a partir das opções de um perfil seleciona esse container e inicializa o prefixo quando necessário.
+- Cada container tem opções para **Manage files and drives**, **Open Wine Explorer**, **Rename** e **Delete**. A seleção ativa é indicada no cartão e controla os próximos lançamentos de jogos.
+- O gerenciador de arquivos é nativo do PanPlay, em dois painéis. Cada painel pode navegar entre C: (`.wine/drive_c`), D: (Downloads), E: (armazenamento compartilhado) e a pasta raiz do container. D: e E: exigem All files access do Android.
+- Operações disponíveis: copiar, recortar, colar entre painéis/drives, criar pastas, renomear, apagar, criar ZIP e extrair ZIP/JAR/APK/EPUB, 7z, TAR e TAR.GZ/TGZ, TAR.BZ2/TBZ2, TAR.XZ/TXZ, TAR.ZST/TZST e arquivos individuais GZ/BZ2/XZ/ZST. Extração valida caminhos para bloquear Zip Slip e entradas que escapem da pasta de destino. RAR ainda não está incluído.
+- `ContainerFileOps.kt` adapta a lógica de operações locais do projeto pFiles, sob MIT, com atribuição em `THIRD_PARTY_NOTICES.md` e `licenses/pFiles-MIT.txt`. A extração usa Apache Commons Compress 1.28.0 e as dependências XZ/Zstandard já usadas pelo projeto; não foi incorporada a UI de outro aplicativo.
+- O backend antigo `ContainerDocumentsProvider` foi removido. O acesso/edição dos arquivos agora acontece pelo gerenciador interno do PanPlay.
+- **Validação pendente:** CI de APK e testes no tablet para migração do prefixo legado, criação de dois containers independentes, alternância de jogos, transferências C:/D:/E:, arquivos grandes e extração de arquivos compactados.
 
 ## Organização das mudanças em branches
 
