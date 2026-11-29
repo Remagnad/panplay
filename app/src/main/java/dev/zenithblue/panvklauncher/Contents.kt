@@ -490,9 +490,28 @@ object ContentManager {
                     }
 
                     val target = File(destDir, name)
-                    val targetCanonical = target.canonicalPath
-                    if (!targetCanonical.startsWith(destPrefix)) {
+                    val destPath = destDir.toPath().toAbsolutePath().normalize()
+                    val targetPath = target.toPath().toAbsolutePath().normalize()
+                    // Validate the archive entry's own location lexically first. canonicalPath on a
+                    // symlink entry resolves its link target (e.g. Wine's dosdevices/d: -> /storage/...),
+                    // incorrectly treating a legitimate link as an entry path traversal.
+                    if (!targetPath.startsWith(destPath)) {
+                        throw SecurityException("Path traversal in archive entry: ${entry.name}")
+                    }
+                    // Parent directories must still resolve inside the extraction root. This prevents
+                    // an earlier symlink entry from redirecting later files outside the staging area.
+                    val parent = target.parentFile ?: destDir
+                    val parentCanonical = parent.canonicalPath
+                    if (parentCanonical != destCanonical && !parentCanonical.startsWith(destPrefix)) {
                         throw SecurityException("Path traversal / symlink escape detected for entry: ${entry.name}")
+                    }
+                    // For regular files/directories, also reject an existing symlink at the entry path.
+                    // For a symlink entry itself, do not resolve its final target here.
+                    if (!entry.isSymbolicLink) {
+                        val targetCanonical = target.canonicalPath
+                        if (!targetCanonical.startsWith(destPrefix)) {
+                            throw SecurityException("Path traversal / symlink escape detected for entry: ${entry.name}")
+                        }
                     }
 
                     when {
