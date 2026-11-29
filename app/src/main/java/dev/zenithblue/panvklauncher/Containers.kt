@@ -184,7 +184,7 @@ object ContainerManager {
             }
         } catch (t: Throwable) {
             try {
-                ContentManager.deleteTree(winePrefix)
+                ContentManager.deleteTree(File(dir, ".wine"))
                 File(dir, "container.json").delete()
                 marker.delete()
             } catch (_: Exception) {}
