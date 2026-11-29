@@ -100,10 +100,9 @@ object ContainerManager {
             }
             state = State.SETTING_UP
             if (!marker.isFile) {
-                // Rebuild only Wine's partial prefix. The container root may already contain game files
-                // copied by the user, so never delete the entire profile directory during setup.
+                // Do not wipe an incomplete prefix: the user may already have copied games into C:.
+                // wineboot below will attempt to initialize/repair the existing .wine directory in place.
                 try {
-                    ContentManager.deleteTree(File(dir, ".wine"))
                     File(dir, "container.json").delete()
                     marker.delete()
                 } catch (t: Throwable) {
@@ -178,14 +177,12 @@ object ContainerManager {
                 marker.createNewFile()
                 Result.success(Unit)
             } else {
-                ContentManager.deleteTree(winePrefix)
                 File(dir, "container.json").delete()
                 marker.delete()
                 Result.failure(IOException("wine wineboot -u failed (exitCode=$exitCode, system32=${system32.isDirectory}, systemReg=${systemReg.isFile})"))
             }
         } catch (t: Throwable) {
             try {
-                ContentManager.deleteTree(File(dir, ".wine"))
                 File(dir, "container.json").delete()
                 marker.delete()
             } catch (_: Exception) {}
