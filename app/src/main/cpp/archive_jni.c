@@ -344,7 +344,6 @@ Java_dev_zenithblue_panvklauncher_ContainerArchiveBackend_nativeExtractArchive(
             ARCHIVE_EXTRACT_TIME |
             ARCHIVE_EXTRACT_PERM |
             ARCHIVE_EXTRACT_SECURE_NODOTDOT |
-            ARCHIVE_EXTRACT_SECURE_NOABSOLUTEPATHS |
             ARCHIVE_EXTRACT_SECURE_SYMLINKS
         );
 
@@ -353,8 +352,8 @@ Java_dev_zenithblue_panvklauncher_ContainerArchiveBackend_nativeExtractArchive(
         }
 
         struct archive_entry *entry;
-        int read_status;
-        while (!fatal && (read_status = archive_read_next_header(reader, &entry)) == ARCHIVE_OK) {
+        int read_status = ARCHIVE_EOF;
+        while (!fatal && (read_status = archive_read_next_header(reader, &entry)) >= ARCHIVE_WARN) {
             const char *entry_name = archive_entry_pathname(entry);
             char *normalized = NULL;
             if (!safe_archive_path(entry_name, &normalized) ||
