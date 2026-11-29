@@ -311,14 +311,16 @@ object ContainerFileOps {
         }
     }
 
-    private fun deleteTree(file: File): Boolean = try {
-        if (Files.isSymbolicLink(file.toPath())) Files.deleteIfExists(file.toPath())
-        else if (file.isDirectory) {
-            val children = file.listFiles() ?: return false
-            children.all(::deleteTree) && file.delete()
-        } else file.delete() || !file.exists()
-    } catch (_: Exception) {
-        false
+    private fun deleteTree(file: File): Boolean {
+        return try {
+            if (Files.isSymbolicLink(file.toPath())) Files.deleteIfExists(file.toPath())
+            else if (file.isDirectory) {
+                val children = file.listFiles()
+                children != null && children.all(::deleteTree) && file.delete()
+            } else file.delete() || !file.exists()
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun unique(directory: File, name: String): File {
