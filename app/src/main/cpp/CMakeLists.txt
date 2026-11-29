@@ -56,24 +56,12 @@ FetchContent_Declare(panplay_xz
 )
 FetchContent_MakeAvailable(panplay_xz)
 
-# Make the in-tree XZ build visible to libarchive's standard FindLibLZMA module.
+# Expose the bundled XZ target to libarchive without running the host-oriented
+# FindLibLZMA module's CHECK_LIBRARY_EXISTS probes against a CMake target alias.
 if(NOT TARGET LibLZMA::LibLZMA)
     add_library(LibLZMA::LibLZMA ALIAS liblzma)
 endif()
-set(LIBLZMA_FOUND TRUE CACHE BOOL "" FORCE)
-set(LIBLZMA_INCLUDE_DIR "${panplay_xz_SOURCE_DIR}/src/liblzma/api" CACHE PATH "" FORCE)
-set(LIBLZMA_INCLUDE_DIRS "${panplay_xz_SOURCE_DIR}/src/liblzma/api" CACHE PATH "" FORCE)
-set(LIBLZMA_LIBRARY LibLZMA::LibLZMA CACHE STRING "" FORCE)
-set(LIBLZMA_LIBRARIES LibLZMA::LibLZMA CACHE STRING "" FORCE)
-# The three required symbols are part of the liblzma target built immediately above.
-# Mark the checks satisfied so FindLibLZMA does not try to link-test a CMake target alias as a file path.
-set(LIBLZMA_HAS_AUTO_DECODER TRUE CACHE INTERNAL "" FORCE)
-set(LIBLZMA_HAS_EASY_ENCODER TRUE CACHE INTERNAL "" FORCE)
-set(LIBLZMA_HAS_LZMA_PRESET TRUE CACHE INTERNAL "" FORCE)
-# Keep normal-scope definitions too: FindLibLZMA checks DEFINED before invoking CHECK_LIBRARY_EXISTS.
-set(LIBLZMA_HAS_AUTO_DECODER TRUE)
-set(LIBLZMA_HAS_EASY_ENCODER TRUE)
-set(LIBLZMA_HAS_LZMA_PRESET TRUE)
+list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")
 
 set(ENABLE_OPENSSL OFF CACHE BOOL "" FORCE)
 set(ENABLE_MBEDTLS OFF CACHE BOOL "" FORCE)
