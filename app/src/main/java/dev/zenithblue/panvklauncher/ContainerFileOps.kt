@@ -19,7 +19,7 @@ object ContainerFileOps {
         return listOf(
             ".tar.gz", ".tgz", ".tar.xz", ".txz",
             ".zip", ".jar", ".apk", ".epub", ".7z", ".rar", ".tar",
-            ".gz", ".xz", ".cab", ".iso", ".cpio", ".wim", ".xar"
+            ".cab", ".iso", ".cpio", ".lha", ".lzh", ".ar", ".xar", ".warc", ".mtree"
         ).any { name.endsWith(it) }
     }
 
