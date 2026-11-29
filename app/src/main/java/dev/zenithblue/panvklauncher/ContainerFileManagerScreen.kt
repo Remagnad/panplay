@@ -88,7 +88,7 @@ fun ContainerFileManagerScreen(
     var leftRefresh by remember { mutableIntStateOf(0) }
     var rightRefresh by remember { mutableIntStateOf(0) }
     var operationBusy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Select files in one pane, then copy or move them to the other pane.") }
+    var status by remember { mutableStateOf("Tap files to select, tap folders to open, and use Copy or Cut + Paste between the two panes.") }
     var inputMode by remember { mutableStateOf<String?>(null) }
     var inputPane by remember { mutableIntStateOf(0) }
     var inputTarget by remember { mutableStateOf<File?>(null) }
@@ -179,9 +179,20 @@ fun ContainerFileManagerScreen(
         val state = if (index == 0) left else right
         val files = selected(state)
         if (files.isEmpty()) return
-        runOperation("Compress") {
+        runOperation("Compress ZIP") {
             val output = uniqueFile(state.directory, "Archive.zip")
             val skipped = ContainerFileOps.createZip(files, output)
+            if (skipped == 0) "Created ${output.name}" else "Created ${output.name}; $skipped item(s) skipped"
+        }
+    }
+
+    fun create7z(index: Int) {
+        val state = if (index == 0) left else right
+        val files = selected(state)
+        if (files.isEmpty()) return
+        runOperation("Compress 7z") {
+            val output = uniqueFile(state.directory, "Archive.7z")
+            val skipped = ContainerFileOps.create7z(files, output)
             if (skipped == 0) "Created ${output.name}" else "Created ${output.name}; $skipped item(s) skipped"
         }
     }
@@ -239,7 +250,8 @@ fun ContainerFileManagerScreen(
                 onRename = { selected(left).singleOrNull()?.let { startInput("rename", 0, it) } },
                 onDelete = { val files = selected(left); if (files.isNotEmpty()) deleteTarget = 0 to files },
                 onExtract = { extractSelected(0) },
-                onZip = { createZip(0) }
+                onZip = { createZip(0) },
+                on7z = { create7z(0) }
             )
             ContainerFilePane(
                 modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -259,7 +271,8 @@ fun ContainerFileManagerScreen(
                 onRename = { selected(right).singleOrNull()?.let { startInput("rename", 1, it) } },
                 onDelete = { val files = selected(right); if (files.isNotEmpty()) deleteTarget = 1 to files },
                 onExtract = { extractSelected(1) },
-                onZip = { createZip(1) }
+                onZip = { createZip(1) },
+                on7z = { create7z(1) }
             )
         }
     }
@@ -347,7 +360,8 @@ private fun ContainerFilePane(
     onRename: () -> Unit,
     onDelete: () -> Unit,
     onExtract: () -> Unit,
-    onZip: () -> Unit
+    onZip: () -> Unit,
+    on7z: () -> Unit
 ) {
     var rootMenu by remember { mutableStateOf(false) }
     var children by remember { mutableStateOf<List<File>>(emptyList()) }
@@ -418,6 +432,7 @@ private fun ContainerFilePane(
             ) {
                 TextButton(onClick = onExtract, enabled = hasArchive && !busy) { Text("Extract") }
                 TextButton(onClick = onZip, enabled = selectedCount > 0 && !busy) { Text("Create ZIP") }
+                TextButton(onClick = on7z, enabled = selectedCount > 0 && !busy) { Text("Create 7z") }
                 if (selectedCount > 0) {
                     Text("Selected: $selectedCount", modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp), style = MaterialTheme.typography.labelSmall)
                 }
