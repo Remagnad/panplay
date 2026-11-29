@@ -24,6 +24,7 @@ data class Shortcut(
     val arch: String = "auto", // auto | i386 | x86_64 | arm64ec | arm64
     val resolution: String = "", // "" = launcher default, else e.g. 1280x720
     val driver: String = "", // "" = launcher default, else Driver.id
+    val containerId: String = "", // "" = use the globally selected container
     val fex: String = "", // "" = FexPresets.DEFAULT, else a FexPresets mode
     val fpsLimit: Int = 0, // 0 = off, else 1..1000 (DXVK_FRAME_RATE / VKD3D_FRAME_RATE)
     val audio: String = "", // "" = launcher default, else GameAudio.PULSE | ALSA | OFF
@@ -135,7 +136,7 @@ object ShortcutStore {
     private fun toJson(s: Shortcut) = JSONObject().apply {
         put("id", s.id); put("name", s.name); put("exe", s.exe); put("args", s.args)
         put("env", JSONObject(s.env)); put("arch", s.arch); put("resolution", s.resolution)
-        put("driver", s.driver); put("fex", s.fex); put("fpsLimit", s.fpsLimit); put("audio", s.audio); put("icon", s.icon); put("created", s.created)
+        put("driver", s.driver); put("containerId", s.containerId); put("fex", s.fex); put("fpsLimit", s.fpsLimit); put("audio", s.audio); put("icon", s.icon); put("created", s.created)
         put("lastPlayed", s.lastPlayed)
     }
 
@@ -147,7 +148,7 @@ object ShortcutStore {
             id = j.getString("id"), name = j.optString("name", j.getString("id")),
             exe = j.getString("exe"), args = j.optString("args", ""), env = env,
             arch = j.optString("arch", "auto"), resolution = j.optString("resolution", ""),
-            driver = j.optString("driver", ""), fex = j.optString("fex", ""), fpsLimit = j.optInt("fpsLimit", 0).takeIf { it in 1..1000 } ?: 0,
+            driver = j.optString("driver", ""), containerId = j.optString("containerId", ""), fex = j.optString("fex", ""), fpsLimit = j.optInt("fpsLimit", 0).takeIf { it in 1..1000 } ?: 0,
             audio = j.optString("audio", "").takeIf { a -> GameAudio.drivers.any { it.first == a } } ?: "", icon = j.optString("icon", "auto"),
             created = j.optLong("created", 0), lastPlayed = j.optLong("lastPlayed", 0)
         )
@@ -196,7 +197,7 @@ object ShortcutStore {
     /** Fill in arch / icon for shortcuts created without them (CLI). Returns updated shortcut. */
     fun ensureMeta(ctx: Context, s: Shortcut): Shortcut {
         var n = s
-        val exe = resolveExe(ctx, s.exe)
+        val exe = resolveExe(ctx, s.exe, s.containerId)
         if (n.arch == "auto") PeInfo.arch(exe)?.let { n = n.copy(arch = it) }
         if (n.icon == "auto") {
             val png = PeInfo.iconPng(exe)
@@ -210,10 +211,17 @@ object ShortcutStore {
     }
 
     /** exe may be an Android path or a Wine path under the container C: drive. */
-    fun resolveExe(ctx: Context, exe: String): String {
+    /** Container used by this shortcut; stale ids (a deleted profile) safely fall back to the active profile. */
+    fun containerForLaunch(ctx: Context, s: Shortcut): String =
+        s.containerId.takeIf { id -> id.isNotBlank() && ContainerRegistry.list(ctx).any { it.id == id } }
+            ?: ContainerRegistry.activeId(ctx)
+
+    fun resolveExe(ctx: Context, exe: String, containerId: String? = null): String {
         val m = Regex("^([A-Za-z]):[\\\\/](.*)$").matchEntire(exe)
+        val base = if (containerId.isNullOrBlank()) ContainerRegistry.activeDir(ctx)
+            else try { ContainerRegistry.directory(ctx, containerId) } catch (_: IllegalArgumentException) { ContainerRegistry.activeDir(ctx) }
         val p = if (m == null || !m.groupValues[1].equals("c", true)) exe
-        else File(ContainerRegistry.activeDir(ctx), ".wine/drive_c/" + m.groupValues[2].replace('\\', '/')).path
+        else File(base, ".wine/drive_c/" + m.groupValues[2].replace('\\', '/')).path
         return findExeIn(p) ?: p
     }
 
