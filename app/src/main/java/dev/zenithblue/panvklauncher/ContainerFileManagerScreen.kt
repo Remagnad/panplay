@@ -101,7 +101,7 @@ fun ContainerFileManagerScreen(
         if (pane == null || pane == 1) rightRefresh++
     }
 
-    fun runOperation(action: String, work: () -> String, clearCutClipboardOnSuccess: Boolean = false) {
+    fun runOperation(action: String, clearCutClipboardOnSuccess: Boolean = false, work: () -> String) {
         if (operationBusy) return
         operationBusy = true
         scope.launch {
