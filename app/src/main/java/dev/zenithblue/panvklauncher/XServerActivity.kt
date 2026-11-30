@@ -92,6 +92,7 @@ class XServerActivity : ComponentActivity() {
         touchMode = TouchInputPrefs.get(this)
         pad.setTouchMode(touchMode)
         val overlay = GamepadOverlayView(this)
+        pad.setPointerIconTarget(overlay)
         // Touch overlay collapses to a SHOW button when a hardware pad is attached; four-finger tap toggles.
         overlay.hidden = GamepadBridge.physicalConnected()
         pad.setFourFingersTapCallback { overlay.hidden = !overlay.hidden }

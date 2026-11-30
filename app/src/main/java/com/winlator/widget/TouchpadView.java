@@ -51,6 +51,7 @@ public class TouchpadView extends View {
     private PointerIcon cachedNativePointerIcon;
     private boolean nativeCursorCacheReady;
     private boolean nativeMouseCursorActive;
+    private View pointerIconTarget;
     private Runnable fourFingersTapCallback;
     private final float[] xform = XForm.getInstance();
     // Absolute mode keeps the cursor under the finger; trackpad mode moves it by finger deltas.
@@ -490,6 +491,16 @@ public class TouchpadView extends View {
         applyPointerIcon(hiddenPointerIcon);
     }
 
+    /** The gamepad overlay is a sibling above this view and must use the same icon too. */
+    public void setPointerIconTarget(View target) {
+        pointerIconTarget = target;
+        if (target != null) {
+            PointerIcon icon = nativeMouseCursorActive && nativeCursorCacheReady
+                ? cachedNativePointerIcon : hiddenPointerIcon;
+            target.setPointerIcon(icon);
+        }
+    }
+
     /** A finger gesture switches back to the software cursor used by absolute/trackpad touch. */
     public void useTouchCursor() {
         if (!nativeMouseCursorActive) return;
@@ -566,6 +577,8 @@ public class TouchpadView extends View {
             ViewParent parent = current.getParent();
             current = parent instanceof View ? (View)parent : null;
         }
+        View target = pointerIconTarget;
+        if (target != null && target != this) target.setPointerIcon(icon);
     }
 
     private StateListDrawable createTransparentBg() {
