@@ -390,6 +390,7 @@ private fun SettingsCardForGameOption(content: @Composable androidx.compose.foun
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ShortcutEditorSheet(
     initial: Shortcut,
