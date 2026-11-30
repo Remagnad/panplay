@@ -268,7 +268,7 @@ object ContainerManager {
 
     /** Why 32-bit (i386) games cannot run with the installed components, or null when WoW64 is usable. */
     fun wow64Problem(ctx: Context): String? {
-        val wine = ContentManager.list(ctx).firstOrNull { it.type == "Proton" }
+        val wine = ContentManager.latest(ctx, "Proton")
             ?: return "32-bit games need Proton, which is not installed."
         if (!File(wine.dir, "lib/wine/i386-windows/kernel32.dll").isFile)
             return "This Proton build has no 32-bit (i386) support. Install a Proton with i386-windows."
@@ -286,7 +286,7 @@ object ContainerManager {
         val syswow64 = File(prefix, "drive_c/windows/syswow64")
         if (!prefix.isDirectory || File(syswow64, "kernel32.dll").isFile) return false
         val wine = getContainerConfig(ctx)?.first?.takeIf { File(it, "lib/wine/i386-windows").isDirectory }
-            ?: ContentManager.list(ctx).firstOrNull { it.type == "Proton" }?.dir
+            ?: ContentManager.latest(ctx, "Proton")?.dir
             ?: return false
         val src = File(wine, "lib/wine/i386-windows")
         val files = src.listFiles { f -> f.isFile && f.extension.lowercase() in WOW64_EXT } ?: return false
