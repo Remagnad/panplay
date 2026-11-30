@@ -166,3 +166,9 @@
 - Instalar a atualização em Components preserva a pasta de Proton antigo. Na próxima execução, cada container que tenha um Proton antigo configurado promove automaticamente seu `container.json` para a versão completa mais nova instalada, sem apagar nem recriar o prefixo Wine. A versão anterior permanece no armazenamento para rollback manual.
 - A limpeza pós-encerramento do Wine agora remove qualquer `ntsync_userspace*.shm` regular (qualquer layout vN), e não somente `v9`, para acompanhar a evolução do runtime.
 - **Validação pendente:** CI precisa baixar/verificar o WCP 11.0-3, compilar e empacotar o APK. Depois, instalar Proton 11.0-3 na tela Components e testar How to Fish. Ainda não afirmar compatibilidade do jogo até o teste no tablet; o release upstream é marcado como experimental.
+
+
+## Preservação do runtime Proton anterior durante a atualização
+
+- O fluxo de instalação automática após atualizar o APK usa o mesmo `installEntry()` da tela Components. Ele removia versões antigas de qualquer componente com `UpdateAvailable`; isso também apagaria o Proton 11.0-2 logo após instalar 11.0-3, impedindo rollback.
+- Ajustado o cleanup para manter as versões Proton anteriores. Os containers passam a usar a versão completa mais recente, mas os diretórios antigos ficam instalados para rollback manual. Para os demais tipos de componentes, a remoção da versão substituída continua igual.

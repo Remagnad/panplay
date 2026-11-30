@@ -681,7 +681,7 @@ fun LauncherApp(
         installResult.onSuccess { installed ->
             val updatedList = withContext(Dispatchers.IO) {
                 // Update: new version is in place, drop the superseded one(s).
-                if (st.status == ComponentStatus.UpdateAvailable) {
+                if (st.status == ComponentStatus.UpdateAvailable && st.entry.type != "Proton") {
                     st.installed.filter { it.dir != installed.dir }.forEach { ContentManager.delete(context, it) }
                 }
                 ContentManager.list(context)
