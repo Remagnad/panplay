@@ -138,7 +138,7 @@ object ShortcutStore {
 
     private fun toJson(s: Shortcut) = JSONObject().apply {
         put("id", s.id); put("name", s.name); put("exe", s.exe); put("args", s.args)
-        put("env", JSONObject(s.env.filterKeys { !it.equals("DXVK_HUD", ignoreCase = true) })); put("arch", s.arch); put("resolution", s.resolution)
+        put("env", JSONObject(s.env)); put("arch", s.arch); put("resolution", s.resolution)
         put("driver", s.driver); put("containerId", s.containerId); put("fex", s.fex); put("fpsLimit", s.fpsLimit); put("audio", s.audio); put("icon", s.icon); put("created", s.created)
         put("lastPlayed", s.lastPlayed)
         s.mangoHudEnabled?.let { put("mangoHudEnabled", it) }
@@ -147,7 +147,7 @@ object ShortcutStore {
     private fun fromJson(j: JSONObject): Shortcut {
         val e = j.optJSONObject("env")
         val env = mutableMapOf<String, String>()
-        e?.keys()?.forEach { key -> if (!key.equals("DXVK_HUD", ignoreCase = true)) env[key] = e.optString(key) }
+        e?.keys()?.forEach { env[it] = e.optString(it) }
         return Shortcut(
             id = j.getString("id"), name = j.optString("name", j.getString("id")),
             exe = j.getString("exe"), args = j.optString("args", ""), env = env,
@@ -269,10 +269,9 @@ object ShortcutStore {
     fun parseEnv(text: String): Map<String, String> = text.lines().map { it.trim() }
         .filter { it.isNotEmpty() && !it.startsWith("#") && it.contains('=') }
         .associate { it.substringBefore('=').trim() to it.substringAfter('=') }
-        .filterKeys { it.isNotEmpty() && !it.equals("DXVK_HUD", ignoreCase = true) }
+        .filterKeys { it.isNotEmpty() }
 
-    fun envText(env: Map<String, String>) = env.filterKeys { !it.equals("DXVK_HUD", ignoreCase = true) }
-        .entries.joinToString("\n") { "${it.key}=${it.value}" }
+    fun envText(env: Map<String, String>) = env.entries.joinToString("\n") { "${it.key}=${it.value}" }
 
     /* Per-game env the bundled Wine needs; prefilled when the exe is picked (user can edit it).
      * Fallout 4 (Galaxy64/steam_api64) on Proton 11.0-2-arm64ec: GetAdaptersAddresses deadlocks in

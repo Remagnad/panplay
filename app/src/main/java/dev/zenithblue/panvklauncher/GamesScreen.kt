@@ -56,6 +56,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -380,6 +381,16 @@ fun GameIcon(g: Shortcut, size: Int = 56) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+private fun SettingsCardForGameOption(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    }
+}
+
+@Composable
 private fun ShortcutEditorSheet(
     initial: Shortcut,
     isNew: Boolean,
@@ -398,6 +409,9 @@ private fun ShortcutEditorSheet(
     var res by remember { mutableStateOf(initial.resolution) }
     var fps by remember { mutableStateOf(initial.fpsLimit) }
     var driver by remember { mutableStateOf(DriverManager.find(ctx, drivers, initial.driver)?.id ?: "") }
+    val globalMangoHudEnabled = remember { MangoHudSettings.effective(ctx, null).enabled }
+    var mangoHudEnabled by remember(initial.id) { mutableStateOf(initial.mangoHudEnabled ?: globalMangoHudEnabled) }
+    var mangoHudOverride by remember(initial.id) { mutableStateOf(initial.mangoHudEnabled != null) }
     var containerId by remember(initial.id, containers) {
         mutableStateOf(initial.containerId.takeIf { id -> id.isBlank() || containers.any { it.id == id } } ?: "")
     }
@@ -498,6 +512,25 @@ private fun ShortcutEditorSheet(
             )
             ResolutionField("Resolution", res, { res = it }, defaultLabel = "Launcher default")
             FpsLimitField(fps) { fps = it }
+            SettingsCardForGameOption {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("MangoHud overlay", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            if (mangoHudOverride) "Custom setting for this game." else "Following the global setting (${if (mangoHudEnabled) "on" else "off"}).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = mangoHudEnabled, onCheckedChange = { mangoHudEnabled = it; mangoHudOverride = true })
+                }
+                if (mangoHudOverride) {
+                    TextButton(
+                        onClick = { mangoHudEnabled = globalMangoHudEnabled; mangoHudOverride = false },
+                        modifier = Modifier.heightIn(min = 40.dp)
+                    ) { Text("Use global MangoHud setting") }
+                }
+            }
             DropdownField(
                 "Driver",
                 listOf("" to "Launcher default") + drivers.map { it.id to it.label }, driver, { driver = it }
@@ -520,6 +553,7 @@ private fun ShortcutEditorSheet(
                             initial.copy(
                                 name = n, exe = exe.trim(), args = args.trim(), env = ShortcutStore.parseEnv(env),
                                 arch = arch, resolution = res, driver = driver, containerId = containerId, fpsLimit = fps,
+                                mangoHudEnabled = if (mangoHudOverride) mangoHudEnabled else null,
                                 // exe changed: re-extract icon
                                 icon = if (exe.trim() != initial.exe) "auto" else initial.icon
                             )

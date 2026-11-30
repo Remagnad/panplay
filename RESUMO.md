@@ -189,3 +189,11 @@
 - A tela Launch de cada jogo ganhou um switch **MangoHud overlay**. Por padrão ele acompanha a preferência global de Settings; ao alterar, salva um override somente para esse jogo. **Use global MangoHud setting** remove o override e volta a acompanhar a opção global.
 - `MangoHudSettings.env` recebe esse override no início gráfico. O MangoHud continua sendo a única HUD fornecida pelo launcher; as demais opções globais e o conteúdo de `MangoHud.conf` permanecem inalterados.
 - **Validação pendente:** CI Android e teste no tablet para confirmar que o overlay DXVK desaparece e que o MangoHud respeita os overrides individuais sem alterar a preferência global.
+
+
+## Ajuste de HUD após feedback (30/11/2026)
+
+- O PanPlay não define `DXVK_HUD` automaticamente (nem `full`, nem `0`). A variável é um override normal: pode ser informada em **Edit game > Environment**, aparece novamente ao reabrir a edição, é persistida no JSON do atalho e é encaminhada ao processo Wine. Assim, `DXVK_HUD=full`/`fps` ou outro valor escolhido pelo usuário funciona sem uma opção dedicada para o HUD.
+- Removidos os filtros especiais de `DXVK_HUD` na serialização, leitura e editor de variáveis. O launcher ainda preserva `DISPLAY` como variável de infraestrutura da sessão gráfica.
+- O switch **MangoHud overlay** foi movido para **Add/Edit game**. Por padrão, o jogo segue a preferência global; ao alternar, grava um override individual. **Use global MangoHud setting** remove esse override. A tela Launch não duplica mais esse controle.
+- **Validação pendente:** build Android e teste no aparelho para confirmar persistência de `DXVK_HUD` e seleção de MangoHud a partir de Edit game.

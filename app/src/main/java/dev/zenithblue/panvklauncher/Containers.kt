@@ -479,8 +479,8 @@ object ContainerManager {
             envMap.putAll(Box64Presets.env(emuMode))
             envMap["HODLL"] = "wowbox64.dll"
         } else envMap.putAll(FexPresets.env(emuMode))
-        // Per-game shortcut env wins over defaults (but not DISPLAY / display plumbing above).
-        launchOpts.get()?.env?.forEach { (k, v) -> if (k != "DISPLAY" && k != "DXVK_HUD") envMap[k] = v }
+        // Per-game shortcut env wins over defaults, except DISPLAY which belongs to display plumbing above.
+        launchOpts.get()?.env?.forEach { (k, v) -> if (k != "DISPLAY") envMap[k] = v }
         envMap.remove(EXTRA_DLL_OVERRIDES)?.let { envMap["WINEDLLOVERRIDES"] = envMap["WINEDLLOVERRIDES"] + it }
         // MangoHud is an implicit Vulkan layer. This also sees OpenGL games when Wine's
         // EGL backend uses Mesa Zink, because Zink submits its rendering through Vulkan.
@@ -520,8 +520,6 @@ object ContainerManager {
             envMap["VKD3D_FRAME_RATE"] = "$fps"
             envMap["DXVK_CONFIG"] = (envMap["DXVK_CONFIG"]?.let { "$it; " } ?: "") + "dxvk.maxFrameRate = $fps"
         }
-        // A non-empty DXVK_HUD override suppresses both the built-in overlay and dxvk.hud in a game-local dxvk.conf.
-        if (dxvk) envMap["DXVK_HUD"] = "0"
         return envMap
     }
 

@@ -27,7 +27,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -78,10 +77,6 @@ fun LaunchSheet(
     }
     var fexMode by remember(game.id) { mutableStateOf(Box64Presets.resolve(Box64Presets.modeFor(game))) }
     var audio by remember(game.id) { mutableStateOf(game.audio) }
-    var mangoHudOverride by remember(game.id) { mutableStateOf(game.mangoHudEnabled) }
-    val globalMangoHudEnabled = remember { MangoHudSettings.effective(ctx, null).enabled }
-    val mangoHudEnabled = mangoHudOverride ?: globalMangoHudEnabled
-    val mangoHudInstalled = remember { ContentManager.current(ctx, MangoHudSettings.TYPE) != null }
     val activeContainer = remember(containers) {
         containers.firstOrNull { it.id == ContainerRegistry.activeId(ctx) }
     }
@@ -184,30 +179,6 @@ fun LaunchSheet(
                         onSelect = { audio = it }
                     )
                     if (audioInfo.missing) Text("${audioInfo.name} is not installed: the game runs without sound.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("MangoHud overlay", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                when {
-                                    !mangoHudInstalled -> "MangoHud is not installed. Install it in Components."
-                                    mangoHudOverride == null -> "Following the global setting (${if (mangoHudEnabled) "on" else "off"})."
-                                    else -> "Override for this game (${if (mangoHudEnabled) "on" else "off"})."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = mangoHudEnabled,
-                            onCheckedChange = { mangoHudOverride = it },
-                            enabled = mangoHudInstalled
-                        )
-                    }
-                    if (mangoHudOverride != null) {
-                        TextButton(onClick = { mangoHudOverride = null }, modifier = Modifier.heightIn(min = 40.dp)) {
-                            Text("Use global MangoHud setting")
-                        }
-                    }
                     if (problems.isNotEmpty()) {
                         Column(
                             modifier = Modifier.semantics(mergeDescendants = true) {},
@@ -219,7 +190,7 @@ fun LaunchSheet(
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 52.dp)) { Text("Cancel") }
                         Button(
-                            onClick = { onLaunch(game.copy(containerId = containerId, resolution = resolution, driver = driverId, fex = emuMode, fpsLimit = fps, audio = audio, mangoHudEnabled = mangoHudOverride)) },
+                            onClick = { onLaunch(game.copy(containerId = containerId, resolution = resolution, driver = driverId, fex = emuMode, fpsLimit = fps, audio = audio)) },
                             enabled = problems.isEmpty(),
                             modifier = Modifier.weight(1f).heightIn(min = 52.dp)
                         ) {
