@@ -51,6 +51,8 @@ public class TouchpadView extends View {
     private PointerIcon cachedNativePointerIcon;
     private boolean nativeCursorCacheReady;
     private boolean nativeMouseCursorActive;
+    // The gamepad overlay is a sibling above this view and needs the same native cursor.
+    private View pointerIconTarget;
     private Runnable fourFingersTapCallback;
     private final float[] xform = XForm.getInstance();
     // Absolute mode keeps the cursor under the finger; trackpad mode moves it by finger deltas.
@@ -558,7 +560,20 @@ public class TouchpadView extends View {
         return rootPointerIcon;
     }
 
-    /** Apply to this view and its ancestors so overlays inherit the same pointer, never Android's default. */
+    /**
+     * Apply the pointer to this view, its ancestors, and the gamepad overlay sibling.
+     * Android hit-tests the topmost sibling for mouse hover, so updating only this
+     * touchpad would allow the system arrow to reappear over the controls.
+     */
+    public void setPointerIconTarget(View target) {
+        pointerIconTarget = target;
+        if (target != null) {
+            PointerIcon icon = nativeMouseCursorActive && cachedNativePointerIcon != null
+                ? cachedNativePointerIcon : hiddenPointerIcon;
+            target.setPointerIcon(icon);
+        }
+    }
+
     private void applyPointerIcon(PointerIcon icon) {
         View current = this;
         while (current != null) {
@@ -566,6 +581,7 @@ public class TouchpadView extends View {
             ViewParent parent = current.getParent();
             current = parent instanceof View ? (View)parent : null;
         }
+        if (pointerIconTarget != null) pointerIconTarget.setPointerIcon(icon);
     }
 
     private StateListDrawable createTransparentBg() {

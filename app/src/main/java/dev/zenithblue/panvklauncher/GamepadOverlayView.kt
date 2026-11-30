@@ -152,8 +152,7 @@ class GamepadOverlayView(context: Context) : View(context) {
             if (!v.hasVibrator()) return
             val e = when (kind) {
                 H_PRESS -> VibrationEffect.EFFECT_HEAVY_CLICK
-                H_CONFIRM -> VibrationEffect.EFFECT_DOUBLE_CLICK
-                H_TICK -> VibrationEffect.EFFECT_CLICK
+                                H_TICK -> VibrationEffect.EFFECT_CLICK
                 else -> VibrationEffect.EFFECT_TICK
             }
             try { v.vibrate(VibrationEffect.createPredefined(e)) } catch (_: SecurityException) {}
@@ -178,7 +177,6 @@ class GamepadOverlayView(context: Context) : View(context) {
     private fun buildLayout(w: Int, h: Int) {
         releaseAll()
         ctls.clear()
-        toggle = null
         if (w <= 0 || h <= 0) return
         val sf = screenFactor(w, h)
         var last: List<Ctl> = emptyList()

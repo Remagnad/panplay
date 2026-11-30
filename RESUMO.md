@@ -215,3 +215,9 @@
 - Adicionado ao menu um switch **On-screen controls** para esconder ou mostrar todos os controles virtuais. Quando um controle físico já está conectado ao iniciar o jogo, os controles virtuais continuam iniciando ocultos; podem ser reativados pelo menu do Android.
 - A ação **Exit game** e sua confirmação ficam dentro do mesmo menu. Ao confirmar, encerra a sessão Wine e o servidor X pelo fluxo de encerramento existente.
 - **Validação pendente:** CI Android e teste no tablet (Back abre/fecha o menu, switch oculta/mostra os controles, saída confirmada encerra o jogo).
+
+## Correções da compilação do menu único (30/11/2026)
+
+- A primeira CI do menu único (#178) chegou à compilação Kotlin, mas falhou por duas referências remanescentes no `GamepadOverlayView`: o feedback háptico `H_CONFIRM` e a antiga variável `toggle`, removidos junto dos controles utilitários. As referências obsoletas foram eliminadas.
+- A mesma compilação detectou que `XServerActivity` chamava `TouchpadView.setPointerIconTarget(overlay)`, mas o método não estava presente na versão atual de `TouchpadView`. O método foi restaurado: aplica o cursor nativo também ao overlay de controles, que é um irmão do touchpad na hierarquia Android. Isso é necessário para o cursor não voltar ao ponteiro padrão ao passar sobre os controles.
+- **Validação pendente:** nova CI deve confirmar compilação Kotlin, configuração/compilação nativa e geração do APK. O teste funcional do menu e do cursor no tablet continua pendente após a instalação.
