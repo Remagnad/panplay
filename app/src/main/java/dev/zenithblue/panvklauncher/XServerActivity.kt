@@ -1,6 +1,7 @@
 package dev.zenithblue.panvklauncher
 
 import android.os.Bundle
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -87,6 +88,7 @@ class XServerActivity : ComponentActivity() {
         val view = XServerView(this, xs)
         xs.setRenderer(view.renderer)
         val pad = TouchpadView(this, xs)
+        view.setPointerIconUpdateListener(pad::refreshNativePointerIcon)
         touchMode = TouchInputPrefs.get(this)
         pad.setTouchMode(touchMode)
         val overlay = GamepadOverlayView(this)
@@ -138,6 +140,7 @@ class XServerActivity : ComponentActivity() {
             }
         }, FrameLayout.LayoutParams(0, 0))
         setContentView(root)
+        pad.initializePointerIcon()
         xView = view
         touchpad = pad
         this.overlay = overlay
@@ -209,6 +212,10 @@ class XServerActivity : ComponentActivity() {
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         val a = event.actionMasked
+        if (!event.isFromSource(InputDevice.SOURCE_MOUSE) &&
+            (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_POINTER_DOWN)) {
+            touchpad?.useTouchCursor()
+        }
         if (a != MotionEvent.ACTION_MOVE) XLog.log("android touch ${MotionEvent.actionToString(event.action)} src=0x${Integer.toHexString(event.source)} tool=${event.getToolType(0)} ${event.x.toInt()},${event.y.toInt()} btn=${event.buttonState}")
         return super.dispatchTouchEvent(event)
     }

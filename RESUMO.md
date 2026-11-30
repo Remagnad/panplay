@@ -197,3 +197,12 @@
 - Removidos os filtros especiais de `DXVK_HUD` na serialização, leitura e editor de variáveis. O launcher ainda preserva `DISPLAY` como variável de infraestrutura da sessão gráfica.
 - O switch **MangoHud overlay** foi movido para **Add/Edit game**. Por padrão, o jogo segue a preferência global; ao alternar, grava um override individual. **Use global MangoHud setting** remove esse override. A tela Launch não duplica mais esse controle.
 - **Validação pendente:** build Android e teste no aparelho para confirmar persistência de `DXVK_HUD` e seleção de MangoHud a partir de Edit game.
+
+
+## Cursor nativo para mouse físico (30/11/2026)
+
+- O cursor do PanPlay era desenhado pelo `GLSurfaceView`, enquanto o cursor padrão do Android era atualizado pela camada de entrada do sistema. Essa diferença de cadência deixava dois ponteiros visíveis e fazia o cursor OpenGL parecer atrasado em movimentos rápidos.
+- No modo mouse físico, o PanPlay transforma o cursor X11 ativo (bitmap e hotspot) em um `PointerIcon` Android. O cursor duplicado do GL é ocultado; o ícone fornecido pelo PanPlay passa a acompanhar o mouse pelo pipeline nativo do Android, sem aguardar um frame do jogo.
+- Mudanças de cursor X11 e transições de janela atualizam o ícone nativo. Se a conversão de um cursor específico falhar, o cursor padrão do PanPlay é usado como fallback.
+- Ao iniciar uma interação touchscreen, o ponteiro nativo é ocultado e o cursor OpenGL do PanPlay é reativado, preservando Absolute e Trackpad.
+- **Validação pendente:** compilar o APK e testar no tablet com mouse físico (movimentos rápidos, mudança de cursor em jogos, cliques e alternância entre mouse e touchscreen).

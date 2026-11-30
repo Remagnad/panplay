@@ -1,11 +1,15 @@
 package com.winlator.widget;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.view.InputDevice;
 import android.view.MotionEvent;
+import android.view.PointerIcon;
+import android.view.ViewParent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -16,8 +20,13 @@ import com.winlator.math.XForm;
 import com.winlator.renderer.ViewTransformation;
 import com.winlator.winhandler.MouseEventFlags;
 import com.winlator.winhandler.WinHandler;
+import com.winlator.xserver.Cursor;
+import com.winlator.xserver.Pixmap;
 import com.winlator.xserver.Pointer;
+import com.winlator.xserver.Window;
 import com.winlator.xserver.XServer;
+
+import dev.zenithblue.panvklauncher.R;
 
 public class TouchpadView extends View {
     private static final byte MAX_FINGERS = 4;
@@ -36,6 +45,12 @@ public class TouchpadView extends View {
     private float scrollAccumY = 0;
     private boolean scrolling = false;
     private final XServer xServer;
+    private final PointerIcon hiddenPointerIcon;
+    private PointerIcon rootPointerIcon;
+    private Cursor cachedNativeCursor;
+    private PointerIcon cachedNativePointerIcon;
+    private boolean nativeCursorCacheReady;
+    private boolean nativeMouseCursorActive;
     private Runnable fourFingersTapCallback;
     private final float[] xform = XForm.getInstance();
     // Absolute mode keeps the cursor under the finger; trackpad mode moves it by finger deltas.
@@ -47,6 +62,8 @@ public class TouchpadView extends View {
     public TouchpadView(Context context, XServer xServer) {
         super(context);
         this.xServer = xServer;
+        hiddenPointerIcon = PointerIcon.getSystemIcon(context, PointerIcon.TYPE_NULL);
+        setPointerIcon(hiddenPointerIcon);
         absoluteTouchMode = "absolute".equals(context.getSharedPreferences("touch_input", Context.MODE_PRIVATE)
             .getString("mode", "absolute"));
         setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -152,6 +169,7 @@ public class TouchpadView extends View {
                     // panvk: not every mouse source sends ACTION_BUTTON_PRESS (adb `input mouse`, some injectors);
                     // press here too. Pointer.setButton ignores the duplicate when BUTTON_PRESS follows.
                     injectMouseMove(event.getX(), event.getY());
+                    useNativeMouseCursor();
                     int bs = event.getButtonState();
                     xServer.injectPointerButtonPress((bs & MotionEvent.BUTTON_SECONDARY) != 0 ? Pointer.Button.BUTTON_RIGHT : Pointer.Button.BUTTON_LEFT);
                     return true;
@@ -169,7 +187,10 @@ public class TouchpadView extends View {
                     " captured=" + isPointerCaptured());
                 break;
             case MotionEvent.ACTION_MOVE:
-                if (event.isFromSource(InputDevice.SOURCE_MOUSE)) injectMouseMove(event.getX(), event.getY());
+                if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
+                    injectMouseMove(event.getX(), event.getY());
+                    useNativeMouseCursor();
+                }
                 else {
                     for (byte i = 0; i < MAX_FINGERS; i++) {
                         if (fingers[i] != null) {
@@ -402,6 +423,7 @@ public class TouchpadView extends View {
             int actionButton = event.getActionButton();
             switch (event.getAction()) {
                 case MotionEvent.ACTION_BUTTON_PRESS:
+                    useNativeMouseCursor();
                     XLog.log("external-mouse down raw=" + event.getX() + "," + event.getY() +
                         " actionButton=" + actionButton + " pointer=" + xServer.pointer.getX() + "," + xServer.pointer.getY());
                     if (actionButton == MotionEvent.BUTTON_PRIMARY) {
@@ -413,6 +435,7 @@ public class TouchpadView extends View {
                     handled = true;
                     break;
                 case MotionEvent.ACTION_BUTTON_RELEASE:
+                    useNativeMouseCursor();
                     if (actionButton == MotionEvent.BUTTON_PRIMARY) {
                         xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_LEFT);
                     }
@@ -423,9 +446,11 @@ public class TouchpadView extends View {
                     break;
                 case MotionEvent.ACTION_HOVER_MOVE:
                     injectMouseMove(event.getX(), event.getY());
+                    useNativeMouseCursor();
                     handled = true;
                     break;
                 case MotionEvent.ACTION_SCROLL:
+                    useNativeMouseCursor();
                     float scrollY = event.getAxisValue(MotionEvent.AXIS_VSCROLL);
                     if (scrollY <= -1.0f) {
                         xServer.injectPointerButtonPress(Pointer.Button.BUTTON_SCROLL_DOWN);
@@ -457,6 +482,90 @@ public class TouchpadView extends View {
         result[0] = x - lastX;
         result[1] = y - lastY;
         return result;
+    }
+
+
+    /** Hide Android's stock arrow at startup; the GL cursor remains available for touch input. */
+    public void initializePointerIcon() {
+        applyPointerIcon(hiddenPointerIcon);
+    }
+
+    /** A finger gesture switches back to the software cursor used by absolute/trackpad touch. */
+    public void useTouchCursor() {
+        if (!nativeMouseCursorActive) return;
+        nativeMouseCursorActive = false;
+        nativeCursorCacheReady = false;
+        cachedNativeCursor = null;
+        cachedNativePointerIcon = null;
+        applyPointerIcon(hiddenPointerIcon);
+        if (xServer.getRenderer() != null) xServer.getRenderer().setCursorVisible(true);
+    }
+
+    /** Called for physical mouse movement and X11 cursor-shape changes. */
+    public void refreshNativePointerIcon() {
+        if (!nativeMouseCursorActive) return;
+
+        Window pointWindow = xServer.inputDeviceManager.getPointWindow();
+        Cursor cursor = pointWindow != null ? pointWindow.attributes.getCursor() : null;
+        if (nativeCursorCacheReady && cachedNativeCursor == cursor) return;
+
+        PointerIcon icon = hiddenPointerIcon;
+        if (cursor == null) {
+            icon = getRootPointerIcon();
+        }
+        else if (cursor.isVisible()) {
+            try {
+                Bitmap bitmap;
+                synchronized (cursor.cursorImage.renderLock) {
+                    bitmap = new Pixmap(cursor.cursorImage).toBitmap(null);
+                }
+                float hotSpotX = Math.max(0, Math.min(cursor.hotSpotX, bitmap.getWidth() - 1));
+                float hotSpotY = Math.max(0, Math.min(cursor.hotSpotY, bitmap.getHeight() - 1));
+                icon = PointerIcon.create(bitmap, hotSpotX, hotSpotY);
+            }
+            catch (Exception e) {
+                XLog.log("native cursor conversion failed: " + e.getClass().getSimpleName());
+                icon = getRootPointerIcon();
+            }
+        }
+
+        cachedNativeCursor = cursor;
+        cachedNativePointerIcon = icon;
+        nativeCursorCacheReady = true;
+        applyPointerIcon(icon);
+        if (xServer.getRenderer() != null) xServer.getRenderer().setCursorVisible(false);
+    }
+
+    private void useNativeMouseCursor() {
+        nativeMouseCursorActive = true;
+        refreshNativePointerIcon();
+    }
+
+    private PointerIcon getRootPointerIcon() {
+        if (rootPointerIcon == null) {
+            try {
+                BitmapFactory.Options options = new BitmapFactory.Options();
+                options.inScaled = false;
+                Bitmap bitmap = BitmapFactory.decodeResource(getResources(), R.drawable.cursor, options);
+                rootPointerIcon = bitmap != null
+                    ? PointerIcon.create(bitmap, 0.0f, 0.0f)
+                    : hiddenPointerIcon;
+            }
+            catch (Exception e) {
+                rootPointerIcon = hiddenPointerIcon;
+            }
+        }
+        return rootPointerIcon;
+    }
+
+    /** Apply to this view and its ancestors so overlays inherit the same pointer, never Android's default. */
+    private void applyPointerIcon(PointerIcon icon) {
+        View current = this;
+        while (current != null) {
+            current.setPointerIcon(icon);
+            ViewParent parent = current.getParent();
+            current = parent instanceof View ? (View)parent : null;
+        }
     }
 
     private StateListDrawable createTransparentBg() {

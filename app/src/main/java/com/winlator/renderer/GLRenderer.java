@@ -164,6 +164,7 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
         logTopLevelGeometry("map", window);
         xServerView.queueEvent(this::updateScene);
         xServerView.requestRender();
+        xServerView.refreshPointerIcon();
     }
 
     @Override
@@ -171,12 +172,14 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
         logTopLevelGeometry("unmap", window);
         xServerView.queueEvent(this::updateScene);
         xServerView.requestRender();
+        xServerView.refreshPointerIcon();
     }
 
     @Override
     public void onChangeWindowZOrder(Window window) {
         xServerView.queueEvent(this::updateScene);
         xServerView.requestRender();
+        xServerView.refreshPointerIcon();
     }
 
     @Override
@@ -196,7 +199,10 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
 
     @Override
     public void onUpdateWindowAttributes(Window window, Bitmask mask) {
-        if (mask.isSet(WindowAttributes.FLAG_CURSOR)) xServerView.requestRender();
+        if (mask.isSet(WindowAttributes.FLAG_CURSOR)) {
+            xServerView.requestRender();
+            xServerView.refreshPointerIcon();
+        }
     }
 
     @Override
@@ -374,6 +380,7 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
     }
 
     public void setCursorVisible(boolean cursorVisible) {
+        if (this.cursorVisible == cursorVisible) return;
         this.cursorVisible = cursorVisible;
         xServerView.requestRender();
     }
