@@ -206,3 +206,12 @@
 - Mudanças de cursor X11 e transições de janela atualizam o ícone nativo. Se a conversão de um cursor específico falhar, o cursor padrão do PanPlay é usado como fallback.
 - Ao iniciar uma interação touchscreen, o ponteiro nativo é ocultado e o cursor OpenGL do PanPlay é reativado, preservando Absolute e Trackpad.
 - **Validação pendente:** compilar o APK e testar no tablet com mouse físico (movimentos rápidos, mudança de cursor em jogos, cliques e alternância entre mouse e touchscreen).
+
+
+## Menu único durante o jogo (30/11/2026)
+
+- Removidos do overlay os controles utilitários MENU, EXIT e HIDE/SHOW. A fileira superior mantém somente SELECT e START, que continuam sendo botões normais do gamepad.
+- O menu do PanPlay agora é aberto somente pelo botão Voltar/Back do Android. O botão MENU do overlay, o gesto de quatro dedos e o combo Start+Select do controle físico não abrem mais o menu.
+- Adicionado ao menu um switch **On-screen controls** para esconder ou mostrar todos os controles virtuais. Quando um controle físico já está conectado ao iniciar o jogo, os controles virtuais continuam iniciando ocultos; podem ser reativados pelo menu do Android.
+- A ação **Exit game** e sua confirmação ficam dentro do mesmo menu. Ao confirmar, encerra a sessão Wine e o servidor X pelo fluxo de encerramento existente.
+- **Validação pendente:** CI Android e teste no tablet (Back abre/fecha o menu, switch oculta/mostra os controles, saída confirmada encerra o jogo).
