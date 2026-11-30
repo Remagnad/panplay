@@ -304,7 +304,7 @@ jobs:
           names = set(apk.namelist())
           expected = [
               "assets/components/imagefs_bionic.txz",
-              "assets/components/proton-11.0-2-arm64ec.wcp",
+              "assets/components/proton-11.0-3-arm64ec.wcp",
               "assets/components/fexcore-2609.1.wcp",
               "assets/components/dxvk-3.1.1-4-arm64ec.wcp",
               "assets/components/vkd3d-3.0.1-452-g22307558.wcp",
