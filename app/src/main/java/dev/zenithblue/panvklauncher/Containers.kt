@@ -425,6 +425,14 @@ object ContainerManager {
             "VK_ICD_FILENAMES" to icdFile.absolutePath,
             "VK_DRIVER_FILES" to icdFile.absolutePath
         )
+        // Proton 11.0-3 ships Android's getifaddrs-based NDIS path, but its patch is opt-in.
+        // Without this flag Wine still calls if_nameindex()/Netlink paths that Android denies.
+        val protonVersion = try {
+            JSONObject(File(wineDir, "profile.json").readText()).optString("versionName")
+        } catch (_: Exception) { "" }
+        if (ContentManager.isNewer(protonVersion, "11.0-2-arm64ec")) {
+            envMap["WINE_NEW_NDIS"] = "1"
+        }
 
         // DXVK/vkd3d logs go to one dir (Z: = /); SessionLogs.collect moves them into the session folder.
         val gfxLogs = SessionLogs.gfxLogDir(ctx)

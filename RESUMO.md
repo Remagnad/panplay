@@ -172,3 +172,11 @@
 
 - O fluxo de instalação automática após atualizar o APK usa o mesmo `installEntry()` da tela Components. Ele removia versões antigas de qualquer componente com `UpdateAvailable`; isso também apagaria o Proton 11.0-2 logo após instalar 11.0-3, impedindo rollback.
 - Ajustado o cleanup para manter as versões Proton anteriores. Os containers passam a usar a versão completa mais recente, mas os diretórios antigos ficam instalados para rollback manual. Para os demais tipos de componentes, a remoção da versão substituída continua igual.
+
+
+## Ajuste do NDIS Android no Proton 11.0-3 após teste no tablet
+
+- O log do How to Fish com Proton 11.0-3 ainda mostrou `nsi:poll_events bind failed, errno 13`. A análise do código-fonte do Proton revelou que a implementação Android alternativa de enumeração de interfaces/rotas não é ativada automaticamente: `ndis.c` consulta a variável `WINE_NEW_NDIS`, e `ip.c` usa o mesmo sinalizador para trocar a enumeração baseada em rotas por `getifaddrs()`.
+- O PanPlay ainda não definia `WINE_NEW_NDIS`; portanto, apenas atualizar o Proton não ativava de fato o caminho Android prometido. Agora, ao iniciar com Proton 11.0-3 ou superior, o PanPlay define `WINE_NEW_NDIS=1`. Protons anteriores continuam sem essa variável.
+- O caminho `unix_nsi_get_notification()` do upstream ainda contém a rotina de notificações Netlink; o erro de bind pode continuar aparecendo quando um aplicativo pede notificações de mudança de rede. O objetivo desta correção é garantir que a enumeração inicial de interfaces/rotas use `getifaddrs()`, e não confundir o aviso de notificação com falha da enumeração.
+- **Validação pendente:** gerar novo APK e testar How to Fish. O log atual termina em `exit=53`; ainda não há prova de que o aviso Netlink seja a única causa do encerramento.
