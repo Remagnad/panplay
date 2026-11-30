@@ -156,3 +156,13 @@
 - As demais barreiras permanecem: caminhos de entrada precisam ficar lexicalmente dentro do destino; diretórios-pai precisam resolver canonicamente dentro dele; arquivos normais não podem atravessar symlinks externos; symlinks relativos criados agora são validados após a extração. Links absolutos continuam proibidos fora do modo lenient.
 - **Validação pendente:** a nova CI deve compilar o APK; no tablet, repetir a criação do segundo container, aguardar `wineboot` e iniciar um jogo usando esse perfil. A correção só estará confirmada após esse teste real.
 - A lista de links criados é mantida no escopo do método, antes do bloco `try/finally`, para que a validação posterior possa consultá-la depois de o stream ser fechado.
+
+
+## Atualização do Proton ARM64EC para jogos modernos e rede no Android
+
+- O Proton empacotado anteriormente era o `11.0-2` de setembro de 2026. O catálogo e o manifesto agora apontam para o Proton GameNative `11.0-3` de 27/11/2026, com SHA-256 fixado no manifesto.
+- O novo runtime inclui correção de caminho de raiz de drives no shell32 e implementação Android de enumeração de interfaces/rotas do `nsiproxy` sem Netlink. Isso é especialmente relevante para jogos Unity/FishNet/Steamworks que inicializam serviços de rede; o PanPlay mantinha `nsiproxy.sys=d` justamente para contornar o caminho Netlink defeituoso das versões anteriores.
+- O override `nsiproxy.sys=d` é mantido para versões antigas; em Proton `11.0-3` ou superior ele deixa de ser aplicado, permitindo o driver Android corrigido.
+- Instalar a atualização em Components preserva a pasta de Proton antigo. Na próxima execução, cada container que tenha um Proton antigo configurado promove automaticamente seu `container.json` para a versão completa mais nova instalada, sem apagar nem recriar o prefixo Wine. A versão anterior permanece no armazenamento para rollback manual.
+- A limpeza pós-encerramento do Wine agora remove qualquer `ntsync_userspace*.shm` regular (qualquer layout vN), e não somente `v9`, para acompanhar a evolução do runtime.
+- **Validação pendente:** CI precisa baixar/verificar o WCP 11.0-3, compilar e empacotar o APK. Depois, instalar Proton 11.0-3 na tela Components e testar How to Fish. Ainda não afirmar compatibilidade do jogo até o teste no tablet; o release upstream é marcado como experimental.

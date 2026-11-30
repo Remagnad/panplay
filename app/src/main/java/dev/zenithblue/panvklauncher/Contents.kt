@@ -67,13 +67,13 @@ object ContentManager {
         ),
         CatalogEntry(
             type = "Proton",
-            name = "proton-11.0-2-arm64ec (GameNative bionic)",
-            url = "https://github.com/GameNative/proton-wine/releases/download/proton-11.0-2-20260928/proton-11.0-2-arm64ec.wcp",
-            sha256 = "fffa467241bdae3eacd6ceb7e8096bb7793d617ce53a198dae8bc63a3453f595",
+            name = "proton-11.0-3-arm64ec (GameNative bionic)",
+            url = "https://github.com/GameNative/proton-wine/releases/download/proton-11.0-3-20261127/proton-11.0-3-arm64ec.wcp",
+            sha256 = "a4551b7451e93cb6394f29e7e6a9bd453ddf35840156d93908bb7ee3416e6041",
             title = "Wine (Proton)",
-            versionName = "11.0-2-arm64ec",
-            note = "Proton Wine, ARM64EC build",
-            asset = "components/proton-11.0-2-arm64ec.wcp"
+            versionName = "11.0-3-arm64ec",
+            note = "Proton 11.0-3 ARM64EC; Android drive-root and networking fixes",
+            asset = "components/proton-11.0-3-arm64ec.wcp"
         ),
         // FEX and DXVK are built from upstream source (scripts/build-*.sh) and only ship inside the APK.
         CatalogEntry(
@@ -227,6 +227,11 @@ object ContentManager {
     /** Installed content of [type] (first complete one), or null. Used by launch card / settings. */
     fun current(context: Context, type: String): InstalledContent? =
         list(context).firstOrNull { it.type == type && isComplete(it) }
+
+    /** Highest complete installed version of a component type. */
+    fun latest(context: Context, type: String): InstalledContent? =
+        list(context).filter { it.type == type && isComplete(it) }
+            .reduceOrNull { a, b -> if (isNewer(b.versionName, a.versionName)) b else a }
 
     fun list(context: Context): List<InstalledContent> {
         val list = mutableListOf<InstalledContent>()

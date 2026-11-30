@@ -7,9 +7,9 @@
       "url": "https://downloads.gamenative.app/imagefs_bionic.txz"
     },
     {
-      "file": "proton-11.0-2-arm64ec.wcp",
-      "sha256": "fffa467241bdae3eacd6ceb7e8096bb7793d617ce53a198dae8bc63a3453f595",
-      "url": "https://github.com/GameNative/proton-wine/releases/download/proton-11.0-2-20260928/proton-11.0-2-arm64ec.wcp"
+      "file": "proton-11.0-3-arm64ec.wcp",
+      "sha256": "a4551b7451e93cb6394f29e7e6a9bd453ddf35840156d93908bb7ee3416e6041",
+      "url": "https://github.com/GameNative/proton-wine/releases/download/proton-11.0-3-20261127/proton-11.0-3-arm64ec.wcp"
     },
     {
       "file": "fexcore-2609.1.wcp",

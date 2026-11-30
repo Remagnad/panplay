@@ -74,7 +74,25 @@ object ContainerManager {
             val winePath = json.optString("wine", "")
             val fexPath = json.optString("fex", "")
             if (winePath.isNotEmpty()) {
-                val wineDir = File(winePath)
+                val configuredWine = File(winePath)
+                val installed = ContentManager.list(ctx)
+                val configuredEntry = installed.firstOrNull {
+                    it.type == "Proton" && it.dir.absolutePath == configuredWine.absolutePath && ContentManager.isComplete(it)
+                }
+                val newest = ContentManager.latest(ctx, "Proton")
+                // Keep each prefix on its configured Proton until a newer complete version is installed.
+                // Promote automatically after the user installs the update from Components; keep older
+                // runtime directories untouched so reverting remains possible.
+                val wineDir = when {
+                    newest != null && (configuredEntry == null ||
+                        ContentManager.isNewer(newest.versionName, configuredEntry.versionName)) -> newest.dir
+                    configuredWine.isDirectory -> configuredWine
+                    else -> newest?.dir
+                } ?: return null
+                if (wineDir.absolutePath != configuredWine.absolutePath) {
+                    json.put("wine", wineDir.absolutePath)
+                    jsonFile.writeText(json.toString(2))
+                }
                 val fexDir = if (fexPath.isNotEmpty()) File(fexPath) else null
                 Pair(wineDir, fexDir)
             } else {
@@ -119,8 +137,8 @@ object ContainerManager {
                 throw IllegalStateException("imagefs_bionic rootfs is not installed")
             }
 
-            val wine = installed.firstOrNull { it.type == "Proton" }
-                ?: throw IllegalStateException("No Proton content installed")
+            val wine = ContentManager.latest(ctx, "Proton")
+                ?: throw IllegalStateException("No complete Proton content installed")
             val fex = installed.firstOrNull { it.type == "FEXCore" }
 
             if (!dir.exists() && !dir.mkdirs()) {
@@ -343,7 +361,7 @@ object ContainerManager {
         val config = getContainerConfig(ctx)
         val wineDir = config?.first ?: run {
             val installed = ContentManager.list(ctx)
-            installed.firstOrNull { it.type == "Proton" }?.dir ?: File(ctx.filesDir, "contents/Proton/default")
+            ContentManager.latest(ctx, "Proton")?.dir ?: File(ctx.filesDir, "contents/Proton/default")
         }
 
         val drivers = DriverManager.getDrivers(ctx)
@@ -385,9 +403,9 @@ object ContainerManager {
         } catch (_: Exception) {}
 
         val dxvk = isDxvkEnabled(ctx)
-        // nsiproxy.sys=d: on Android the driver's netlink bind is denied (errno 13) and GetAdaptersAddresses /
-        // GetBestRoute then block forever. Games probe the network at startup (UPnP, Steam API, Unity), so
-        // they sat on a black screen. Without the driver those calls fail fast; services/winebus stay up.
+        // GameNative Proton builds before 11.0-3 use nsiproxy's netlink path, which Android denies.
+        // Proton 11.0-3 adds Android interface/route enumeration without netlink, so the driver can be
+        // enabled for networked Unity/Steamworks games while older runtimes keep the fail-fast workaround.
         val dllOverrides = defaultDllOverrides(ctx)
 
         val envMap = mutableMapOf(
@@ -521,7 +539,7 @@ object ContainerManager {
         val config = getContainerConfig(ctx)
         val wineDir = config?.first ?: run {
             val installed = ContentManager.list(ctx)
-            installed.firstOrNull { it.type == "Proton" }?.dir
+            ContentManager.latest(ctx, "Proton")?.dir
         }
         if (wineDir == null) {
             val msg = "Wine directory not found"
@@ -975,7 +993,7 @@ object ContainerManager {
     /** Run "wineserver <flag>" for the container prefix; timeoutS 0 waits without limit. */
     private fun wineserver(ctx: Context, flag: String, timeoutS: Long) {
         val wineDir = getContainerConfig(ctx)?.first
-            ?: ContentManager.list(ctx).firstOrNull { it.type == "Proton" }?.dir ?: return
+            ?: ContentManager.latest(ctx, "Proton")?.dir ?: return
         val wineServer = File(wineDir, "bin/wineserver")
         val bin = try { wineServer.canonicalPath } catch (_: Exception) { wineServer.absolutePath }
         try {
@@ -1040,8 +1058,15 @@ object ContainerManager {
                 } catch (_: Exception) {}
             }
         } catch (_: Exception) {}
-        // A killed Wine leaves its ntsync shm behind, which makes the next start hang.
-        try { File(ctx.filesDir, "contents/imagefs/bionic/usr/tmp/ntsync_userspace.v9.shm").delete() } catch (_: Exception) {}
+        // A killed Wine leaves its userspace ntsync shared region behind. Remove any layout
+        // version (v9/v10/...) only after all processes for this prefix have been killed.
+        try {
+            val tmp = File(ctx.filesDir, "contents/imagefs/bionic/usr/tmp")
+            tmp.listFiles()?.filter {
+                it.name.startsWith("ntsync_userspace") && it.name.endsWith(".shm") &&
+                    Files.isRegularFile(it.toPath(), LinkOption.NOFOLLOW_LINKS)
+            }?.forEach { it.delete() }
+        } catch (_: Exception) {}
     }
 
     fun recentExes(ctx: Context): List<String> {
@@ -1129,10 +1154,20 @@ object ContainerManager {
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean("vkd3d_enabled", true)
 
     /** d3d12 override: native vkd3d-proton when enabled, else Wine's builtin (ignores the copied dlls). */
-    private fun defaultDllOverrides(ctx: Context): String =
-        if (!isDxvkEnabled(ctx)) "mscoree,mshtml=d;nsiproxy.sys=d"
-        else "mscoree,mshtml=d;d3d8,d3d9,d3d10core,d3d11,dxgi=n,b;d3d12,d3d12core=" +
-            (if (isVkd3dEnabled(ctx)) "n,b" else "b") + ";nsiproxy.sys=d"
+    private fun defaultDllOverrides(ctx: Context): String {
+        val graphics = if (!isDxvkEnabled(ctx)) {
+            "mscoree,mshtml=d"
+        } else {
+            "mscoree,mshtml=d;d3d8,d3d9,d3d10core,d3d11,dxgi=n,b;d3d12,d3d12core=" +
+                (if (isVkd3dEnabled(ctx)) "n,b" else "b")
+        }
+        val wineDir = getContainerConfig(ctx)?.first ?: ContentManager.latest(ctx, "Proton")?.dir
+        val versionName = try {
+            wineDir?.let { JSONObject(File(it, "profile.json").readText()).optString("versionName") }
+        } catch (_: Exception) { null }
+        val hasAndroidNetworkFix = versionName?.let { ContentManager.isNewer(it, "11.0-2-arm64ec") } == true
+        return graphics + if (hasAndroidNetworkFix) "" else ";nsiproxy.sys=d"
+    }
 
     private fun copyDlls(src: InstalledContent, dlls: List<String>, win: File) {
         for (d in listOf("system32", "syswow64")) {
