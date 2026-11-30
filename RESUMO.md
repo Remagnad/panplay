@@ -180,3 +180,12 @@
 - O PanPlay ainda não definia `WINE_NEW_NDIS`; portanto, apenas atualizar o Proton não ativava de fato o caminho Android prometido. Agora, ao iniciar com Proton 11.0-3 ou superior, o PanPlay define `WINE_NEW_NDIS=1`. Protons anteriores continuam sem essa variável.
 - O caminho `unix_nsi_get_notification()` do upstream ainda contém a rotina de notificações Netlink; o erro de bind pode continuar aparecendo quando um aplicativo pede notificações de mudança de rede. O objetivo desta correção é garantir que a enumeração inicial de interfaces/rotas use `getifaddrs()`, e não confundir o aviso de notificação com falha da enumeração.
 - **Validação pendente:** gerar novo APK e testar How to Fish. O log atual termina em `exit=53`; ainda não há prova de que o aviso Netlink seja a única causa do encerramento.
+
+
+## DXVK HUD desligado e MangoHud por jogo (30/11/2026)
+
+- Removido `DXVK_HUD=full` do padrão dos atalhos e do ambiente gráfico. O PanPlay agora define `DXVK_HUD=0` quando DXVK está ativo; como o valor não fica vazio, ele também impede que `dxvk.hud` em um `dxvk.conf` do jogo reative o overlay.
+- Entradas legadas `DXVK_HUD` são filtradas ao ler, editar, salvar ou aplicar o ambiente personalizado do atalho, para que não voltem a ativar o HUD.
+- A tela Launch de cada jogo ganhou um switch **MangoHud overlay**. Por padrão ele acompanha a preferência global de Settings; ao alterar, salva um override somente para esse jogo. **Use global MangoHud setting** remove o override e volta a acompanhar a opção global.
+- `MangoHudSettings.env` recebe esse override no início gráfico. O MangoHud continua sendo a única HUD fornecida pelo launcher; as demais opções globais e o conteúdo de `MangoHud.conf` permanecem inalterados.
+- **Validação pendente:** CI Android e teste no tablet para confirmar que o overlay DXVK desaparece e que o MangoHud respeita os overrides individuais sem alterar a preferência global.

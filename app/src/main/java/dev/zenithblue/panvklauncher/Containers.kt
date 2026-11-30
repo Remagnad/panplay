@@ -441,7 +441,6 @@ object ContainerManager {
         if (dxvk) {
             envMap["DXVK_LOG_LEVEL"] = if (PerfRecorder.gamingMode(ctx)) "warn" else "info"
             envMap["DXVK_LOG_PATH"] = "Z:" + gfxLogs.absolutePath
-            envMap["DXVK_HUD"] = "full"
             envMap.putAll(PerfRecorder.env()) // DXVK_STATS_FILE while a perf session is recording
         }
         envMap["VKD3D_LOG_FILE"] = "Z:" + File(gfxLogs, "vkd3d.log").absolutePath
@@ -486,7 +485,7 @@ object ContainerManager {
         // MangoHud is an implicit Vulkan layer. This also sees OpenGL games when Wine's
         // EGL backend uses Mesa Zink, because Zink submits its rendering through Vulkan.
         if (extra?.containsKey("DISPLAY") == true) {
-            envMap.putAll(MangoHudSettings.env(ctx, null, containerDir))
+            envMap.putAll(MangoHudSettings.env(ctx, null, containerDir, launchOpts.get()?.mangoHudEnabled))
         }
         // OpenGL for Wine: use Mesa's EGL backend and Zink (OpenGL on Vulkan/PanVK).
         // Keep imagefs libraries first for shared dependencies; Mesa's own EGL and Gallium driver come last.
@@ -521,6 +520,8 @@ object ContainerManager {
             envMap["VKD3D_FRAME_RATE"] = "$fps"
             envMap["DXVK_CONFIG"] = (envMap["DXVK_CONFIG"]?.let { "$it; " } ?: "") + "dxvk.maxFrameRate = $fps"
         }
+        // A non-empty DXVK_HUD override suppresses both the built-in overlay and dxvk.hud in a game-local dxvk.conf.
+        if (dxvk) envMap["DXVK_HUD"] = "0"
         return envMap
     }
 

@@ -20,7 +20,7 @@ data class Shortcut(
     val name: String,
     val exe: String,
     val args: String = "",
-    val env: Map<String, String> = mapOf("DXVK_HUD" to "full"),
+    val env: Map<String, String> = emptyMap(),
     val arch: String = "auto", // auto | i386 | x86_64 | arm64ec | arm64
     val resolution: String = "", // "" = launcher default, else e.g. 1280x720
     val driver: String = "", // "" = launcher default, else Driver.id
@@ -30,7 +30,9 @@ data class Shortcut(
     val audio: String = "", // "" = launcher default, else GameAudio.PULSE | ALSA | OFF
     val icon: String = "auto",
     val created: Long = System.currentTimeMillis(),
-    val lastPlayed: Long = 0
+    val lastPlayed: Long = 0,
+    /** null follows the global MangoHud setting; true/false overrides it for this game. */
+    val mangoHudEnabled: Boolean? = null
 )
 
 /** Per-launch overrides threaded into ContainerManager.env() / runExe(). */
@@ -40,7 +42,8 @@ data class LaunchOptions(
     val driverId: String = "",
     val fexMode: String = "",
     val fpsLimit: Int = 0,
-    val audio: String = ""
+    val audio: String = "",
+    val mangoHudEnabled: Boolean? = null
 )
 
 /** FEX emulation presets, applied as FEX_* env on the Wine process (FEX also reads them in libwow64fex.dll). */
@@ -135,22 +138,24 @@ object ShortcutStore {
 
     private fun toJson(s: Shortcut) = JSONObject().apply {
         put("id", s.id); put("name", s.name); put("exe", s.exe); put("args", s.args)
-        put("env", JSONObject(s.env)); put("arch", s.arch); put("resolution", s.resolution)
+        put("env", JSONObject(s.env.filterKeys { !it.equals("DXVK_HUD", ignoreCase = true) })); put("arch", s.arch); put("resolution", s.resolution)
         put("driver", s.driver); put("containerId", s.containerId); put("fex", s.fex); put("fpsLimit", s.fpsLimit); put("audio", s.audio); put("icon", s.icon); put("created", s.created)
         put("lastPlayed", s.lastPlayed)
+        s.mangoHudEnabled?.let { put("mangoHudEnabled", it) }
     }
 
     private fun fromJson(j: JSONObject): Shortcut {
         val e = j.optJSONObject("env")
         val env = mutableMapOf<String, String>()
-        e?.keys()?.forEach { env[it] = e.optString(it) }
+        e?.keys()?.forEach { key -> if (!key.equals("DXVK_HUD", ignoreCase = true)) env[key] = e.optString(key) }
         return Shortcut(
             id = j.getString("id"), name = j.optString("name", j.getString("id")),
             exe = j.getString("exe"), args = j.optString("args", ""), env = env,
             arch = j.optString("arch", "auto"), resolution = j.optString("resolution", ""),
             driver = j.optString("driver", ""), containerId = j.optString("containerId", ""), fex = j.optString("fex", ""), fpsLimit = j.optInt("fpsLimit", 0).takeIf { it in 1..1000 } ?: 0,
             audio = j.optString("audio", "").takeIf { a -> GameAudio.drivers.any { it.first == a } } ?: "", icon = j.optString("icon", "auto"),
-            created = j.optLong("created", 0), lastPlayed = j.optLong("lastPlayed", 0)
+            created = j.optLong("created", 0), lastPlayed = j.optLong("lastPlayed", 0),
+            mangoHudEnabled = if (j.has("mangoHudEnabled") && !j.isNull("mangoHudEnabled")) j.optBoolean("mangoHudEnabled") else null
         )
     }
 
@@ -253,7 +258,7 @@ object ShortcutStore {
 
     fun launchOptions(ctx: Context, s: Shortcut) = LaunchOptions(
         args = splitArgs(s.args), env = s.env, driverId = s.driver, fexMode = Box64Presets.modeFor(s), fpsLimit = s.fpsLimit,
-        audio = s.audio
+        audio = s.audio, mangoHudEnabled = s.mangoHudEnabled
     )
 
     /** Whitespace split honouring "double quotes". */
@@ -264,9 +269,10 @@ object ShortcutStore {
     fun parseEnv(text: String): Map<String, String> = text.lines().map { it.trim() }
         .filter { it.isNotEmpty() && !it.startsWith("#") && it.contains('=') }
         .associate { it.substringBefore('=').trim() to it.substringAfter('=') }
-        .filterKeys { it.isNotEmpty() }
+        .filterKeys { it.isNotEmpty() && !it.equals("DXVK_HUD", ignoreCase = true) }
 
-    fun envText(env: Map<String, String>) = env.entries.joinToString("\n") { "${it.key}=${it.value}" }
+    fun envText(env: Map<String, String>) = env.filterKeys { !it.equals("DXVK_HUD", ignoreCase = true) }
+        .entries.joinToString("\n") { "${it.key}=${it.value}" }
 
     /* Per-game env the bundled Wine needs; prefilled when the exe is picked (user can edit it).
      * Fallout 4 (Galaxy64/steam_api64) on Proton 11.0-2-arm64ec: GetAdaptersAddresses deadlocks in

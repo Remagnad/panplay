@@ -222,9 +222,9 @@ object MangoHudSettings {
     }
 
     /** Env for the Wine process; empty when MangoHud is off for this game or the component is missing. */
-    fun env(c: Context, gameId: String?, containerDir: File): Map<String, String> {
+    fun env(c: Context, gameId: String?, containerDir: File, enabledOverride: Boolean? = null): Map<String, String> {
         val cfg = effective(c, gameId)
-        if (!cfg.enabled) return emptyMap()
+        if (!(enabledOverride ?: cfg.enabled)) return emptyMap()
         val lib = ContentManager.current(c, TYPE)?.let { File(it.dir, "lib/libMangoHud.so") }?.takeIf { it.isFile } ?: return emptyMap()
         val dir = File(containerDir, "mangohud").apply { mkdirs() }
         val layerDir = File(dir, "layer").apply { mkdirs() }
