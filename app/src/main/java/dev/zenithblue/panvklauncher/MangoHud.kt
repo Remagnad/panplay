@@ -279,7 +279,7 @@ object MangoHudSettings {
                     fun put(n: String, v: Any) { val f = File(bat, "$n.tmp"); f.writeText("$v\n"); f.renameTo(File(bat, n)) }
                     if (pct in 0..100) put("capacity", pct)
                     put("status", status)
-                    // Some devices report mA instead of µA: treat small magnitudes as mA.
+                    // Some devices report mA instead of microamps: treat small magnitudes as mA.
                     val cur = if (ua == Long.MIN_VALUE || ua == 0L) null else if (kotlin.math.abs(ua) < 10_000) ua * 1000 else ua
                     if (cur != null && uv > 0) {
                         put("current_now", kotlin.math.abs(cur)); put("voltage_now", uv)
