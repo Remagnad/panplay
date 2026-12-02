@@ -273,14 +273,19 @@ public class WindowManager extends XResourceManager {
         Window parent = window.getParent();
         boolean overrideRedirect = window.attributes.isOverrideRedirect();
 
-        // Some games resize a centered window to fill the display without resetting its position.
-        // Keep fullscreen top-level windows at the root origin so rendering and input share coordinates.
+        // This built-in X server has no separate window manager to maximize/reposition a
+        // fullscreen game window. Some games first create a centered window (e.g. 480x360),
+        // then resize it to the full virtual display while retaining that old position.
+        // Drawing such a 1280x720 window at (400,180) clips most of it beyond the root screen.
+        // Anchor normal top-level windows that cover the root screen at the root origin so
+        // rendering, hit-testing and X11 input coordinates all share the same geometry.
         if (parent == rootWindow && !overrideRedirect &&
             width >= rootWindow.getWidth() && height >= rootWindow.getHeight() &&
             (x != 0 || y != 0)) {
             x = 0;
             y = 0;
         }
+
         if (!parent.hasEventListenerFor(Event.SUBSTRUCTURE_REDIRECT) || overrideRedirect) {
             changeWindowGeometry(window, x, y, width, height);
 

@@ -36,10 +36,12 @@ public class ViewTransformation {
         sceneOffsetY = (innerHeight - innerHeight * sceneScaleY) * 0.5f;
     }
     /**
-     * Return the inverse of the renderer mapping for pointer input.
+     * Build the inverse of the renderer's screen-to-surface mapping for pointer input.
      *
-     * Fitted mode removes the centered viewport offset before scaling.
-     * Fullscreen mode scales each axis independently.
+     * In fitted mode, GL uses a centered viewport with a uniform [aspect] scale, so
+     * pointer coordinates must subtract the viewport offset BEFORE applying 1/aspect.
+     * In fullscreen mode, GL stretches the X screen to the whole surface, so each axis
+     * has its own inverse scale and there is no letterbox offset.
      */
     public float[] makeInputTransform(float[] transform, boolean fullscreen) {
         if (fullscreen) {

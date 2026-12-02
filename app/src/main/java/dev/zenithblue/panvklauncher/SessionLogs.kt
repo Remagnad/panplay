@@ -102,7 +102,7 @@ object SessionLogs {
             ?.filter { it.lastModified() >= startMs - 5000 }?.forEach { save("dxvk-${it.name}", cap(it, it.name)) }
 
         // Unity Player.log (AppData/LocalLow/<company>/<product>/Player.log) inside the prefix.
-        val users = File(ctx.filesDir, "container/.wine/drive_c/users")
+        val users = File(ContainerRegistry.activeDir(ctx), ".wine/drive_c/users")
         users.listFiles()?.forEach { u ->
             File(u, "AppData/LocalLow").listFiles()?.forEach { co -> co.listFiles()?.forEach { prod ->
                 for (n in listOf("Player.log", "Player-prev.log")) File(prod, n).takeIf { it.isFile && it.lastModified() >= startMs - 60_000 }?.let {
@@ -189,7 +189,7 @@ object SessionLogs {
         appendLine("Driver: ${d.name} (${d.id}) version ${d.version} bundled=${d.bundled}")
         appendLine("ICD library: ${d.libPath} size=${lib.length()} modified=${Date(lib.lastModified())}")
         appendLine("ICD ELF build id: ${elfBuildId(lib) ?: "n/a"}")
-        appendLine("ICD json: ${File(ctx.filesDir, "container/panvk_icd.json").takeIf { it.isFile }?.readText()?.replace("\n", " ")}")
+        appendLine("ICD json: ${File(ContainerRegistry.activeDir(ctx), "panvk_icd.json").takeIf { it.isFile }?.readText()?.replace("\n", " ")}")
         appendLine("Launcher: pid ${android.os.Process.myPid()}, DXVK enabled=${ContainerManager.isDxvkEnabled(ctx)}")
         appendLine("Tombstone: ${tomb ?: "none"}")
         if (Build.VERSION.SDK_INT >= 30) try {
@@ -245,7 +245,7 @@ object SessionLogs {
 
     fun getWineVersion(ctx: Context): JSONObject {
         try {
-            val containerJson = File(ctx.filesDir, "container/container.json")
+            val containerJson = File(ContainerRegistry.activeDir(ctx), "container.json")
             if (containerJson.isFile) {
                 val winePath = JSONObject(containerJson.readText()).optString("wine", "")
                 if (winePath.isNotEmpty()) {
@@ -296,7 +296,7 @@ object SessionLogs {
 
     fun getDxvkVersion(ctx: Context): JSONObject {
         try {
-            val containerJson = File(ctx.filesDir, "container/container.json")
+            val containerJson = File(ContainerRegistry.activeDir(ctx), "container.json")
             if (containerJson.isFile) {
                 val dxvkPath = JSONObject(containerJson.readText()).optString("dxvk", "")
                 if (dxvkPath.isNotEmpty()) {
@@ -321,7 +321,7 @@ object SessionLogs {
             }
         } catch (_: Exception) {}
 
-        if (File(ctx.filesDir, "container/.wine/drive_c/windows/system32/dxgi.dll").isFile) {
+        if (File(ContainerRegistry.activeDir(ctx), ".wine/drive_c/windows/system32/dxgi.dll").isFile) {
             val ver = ContentManager.current(ctx, "DXVK")?.versionName
                 ?: ContentManager.list(ctx).firstOrNull { it.type == "DXVK" && ContentManager.isComplete(it) }?.versionName
                 ?: ContentManager.list(ctx).firstOrNull { it.type == "DXVK" }?.versionName
@@ -515,7 +515,7 @@ object SessionLogs {
             dir?.let { File(it, "vkinfo.json") },
             File(ctx.cacheDir, "vkinfo.json"),
             File(ctx.filesDir, "vkinfo.json"),
-            File(ctx.filesDir, "container/vkinfo.json")
+            File(ContainerRegistry.activeDir(ctx), "vkinfo.json")
         )
         for (f in jsonCandidates) {
             if (f.isFile && f.canRead()) {

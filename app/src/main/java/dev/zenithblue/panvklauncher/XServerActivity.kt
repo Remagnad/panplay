@@ -1,6 +1,7 @@
 package dev.zenithblue.panvklauncher
 
 import android.os.Bundle
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -73,6 +74,7 @@ class XServerActivity : ComponentActivity() {
     private var xView: XServerView? = null
     private var overlay: GamepadOverlayView? = null
     private var menuOpen by mutableStateOf(false)
+    private var controlsVisible by mutableStateOf(true)
     private var touchMode by mutableStateOf(TouchInputPrefs.ABSOLUTE)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -87,15 +89,14 @@ class XServerActivity : ComponentActivity() {
         val view = XServerView(this, xs)
         xs.setRenderer(view.renderer)
         val pad = TouchpadView(this, xs)
+        view.setPointerIconUpdateListener(pad::refreshNativePointerIcon)
         touchMode = TouchInputPrefs.get(this)
         pad.setTouchMode(touchMode)
         val overlay = GamepadOverlayView(this)
-        // Touch overlay collapses to a SHOW button when a hardware pad is attached; four-finger tap toggles.
-        overlay.hidden = GamepadBridge.physicalConnected()
-        pad.setFourFingersTapCallback { overlay.hidden = !overlay.hidden }
-        // EXIT (held): close the game, wineserver and the X server; the run thread then opens the session logs.
-        overlay.onExit = { stopGame() }
-        overlay.onMenu = { openMenu() }
+        pad.setPointerIconTarget(overlay)
+        // Start hidden when a physical controller is connected; visibility can be changed in the Back menu.
+        controlsVisible = !GamepadBridge.physicalConnected()
+        overlay.hidden = !controlsVisible
         if (android.os.Build.VERSION.SDK_INT >= 28) {
             window.attributes = window.attributes.apply {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -109,6 +110,11 @@ class XServerActivity : ComponentActivity() {
             setContent {
                 if (menuOpen) PanvkTheme(mode = UiPrefs.theme(this@XServerActivity), dynamic = UiPrefs.dynamic(this@XServerActivity)) {
                     InGameMenu(
+                        controlsVisible = controlsVisible,
+                        onControlsVisibilityChanged = { visible ->
+                            controlsVisible = visible
+                            overlay.hidden = !visible
+                        },
                         touchMode = touchMode,
                         onTouchModeChanged = { mode ->
                             touchMode = mode
@@ -123,6 +129,7 @@ class XServerActivity : ComponentActivity() {
             }
         }, FrameLayout.LayoutParams(0, 0))
         setContentView(root)
+        pad.initializePointerIcon()
         xView = view
         touchpad = pad
         this.overlay = overlay
@@ -136,7 +143,7 @@ class XServerActivity : ComponentActivity() {
         hideSystemBars()
     }
 
-    /** Same path as overlay EXIT: stop Wine + wineserver, then the X server (finishes this activity, back to the launcher). */
+    /** Stop the current Wine session and return to the launcher. */
     private fun stopGame() {
         menuOpen = false
         val app = applicationContext
@@ -183,17 +190,16 @@ class XServerActivity : ComponentActivity() {
         if (event.repeatCount == 0) XLog.log("android key ${KeyEvent.keyCodeToString(event.keyCode)} action=${event.action} src=0x${Integer.toHexString(event.source)} dev=${event.deviceId}")
         val xs = BuiltinXServer.xServer ?: return super.dispatchKeyEvent(event)
         if (event.keyCode == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
-        if (GamepadBridge.onKeyEvent(event)) {
-            // Start + Select on a physical pad opens the menu.
-            val both = (1 shl GamepadBridge.BTN_START) or (1 shl GamepadBridge.BTN_BACK)
-            if (event.action == KeyEvent.ACTION_DOWN && GamepadBridge.physicalButtons() and both == both) openMenu()
-            return true
-        }
+        if (GamepadBridge.onKeyEvent(event)) return true
         return xs.keyboard.onKeyEvent(event) || super.dispatchKeyEvent(event)
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         val a = event.actionMasked
+        if (!event.isFromSource(InputDevice.SOURCE_MOUSE) &&
+            (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_POINTER_DOWN)) {
+            touchpad?.useTouchCursor()
+        }
         if (a != MotionEvent.ACTION_MOVE) XLog.log("android touch ${MotionEvent.actionToString(event.action)} src=0x${Integer.toHexString(event.source)} tool=${event.getToolType(0)} ${event.x.toInt()},${event.y.toInt()} btn=${event.buttonState}")
         return super.dispatchTouchEvent(event)
     }
@@ -208,12 +214,13 @@ class XServerActivity : ComponentActivity() {
 
 /**
  * In-game menu: active controller config (switch / edit, applied live), FPS limit (saved to the shortcut, next launch).
- * Controls and FPS need a game shortcut; a bare exe run only shows the active config. Stop game asks first, then
- * ends the run the same way as overlay EXIT. Centered card over the dimmed game; D-pad / pad focus, B or Back closes.
+ * Exit game asks for confirmation, then stops Wine and the X server. Centered over the game; Back closes it.
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
 @Composable
 private fun InGameMenu(
+    controlsVisible: Boolean,
+    onControlsVisibilityChanged: (Boolean) -> Unit,
     touchMode: String,
     onTouchModeChanged: (String) -> Unit,
     onControlsChanged: () -> Unit,
@@ -309,6 +316,22 @@ private fun InGameMenu(
                             Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp)
                         )
                     }
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 24.dp).heightIn(min = 52.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("On-screen controls", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                if (controlsVisible) "Virtual controls are visible over the game."
+                                else "Virtual controls are hidden.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                        Switch(checked = controlsVisible, onCheckedChange = onControlsVisibilityChanged)
+                    }
                     HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
                     Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Touch input", style = MaterialTheme.typography.titleMedium)
@@ -366,7 +389,7 @@ private fun InGameMenu(
 
                     HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
                     Column(Modifier.padding(horizontal = 8.dp)) {
-                        MenuRow(Icons.Rounded.Stop, "Stop game", { confirmStop = true }, color = cs.error)
+                        MenuRow(Icons.Rounded.Stop, "Exit game", { confirmStop = true }, color = cs.error)
                     }
                 }
             }
@@ -376,10 +399,10 @@ private fun InGameMenu(
             AlertDialog(
                 onDismissRequest = { confirmStop = false },
                 icon = { Icon(Icons.Rounded.Stop, contentDescription = null, tint = cs.error) },
-                title = { Text("Stop ${GameSession.name}?") },
-                text = { Text("Unsaved progress is lost.") },
+                title = { Text("Exit ${GameSession.name}?") },
+                text = { Text("The game and its Wine session will be closed.") },
                 confirmButton = {
-                    TextButton(onClick = { confirmStop = false; onStop() }, colors = ButtonDefaults.textButtonColors(contentColor = cs.error)) { Text("Stop game") }
+                    TextButton(onClick = { confirmStop = false; onStop() }, colors = ButtonDefaults.textButtonColors(contentColor = cs.error)) { Text("Exit game") }
                 },
                 dismissButton = { TextButton(onClick = { confirmStop = false }) { Text("Cancel") } }
             )

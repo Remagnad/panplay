@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -131,6 +132,12 @@ fun LauncherApp(
 
     var selectedTab by remember { mutableStateOf(AppTab.Games) }
     var showLogs by remember { mutableStateOf(false) }
+    var containerProfiles by remember { mutableStateOf(ContainerRegistry.list(context)) }
+    var activeContainerId by remember { mutableStateOf(ContainerRegistry.activeId(context)) }
+    var containerFilesId by remember { mutableStateOf<String?>(null) }
+    BackHandler(enabled = selectedTab == AppTab.Containers && containerFilesId != null) {
+        containerFilesId = null
+    }
     var drivers by remember { mutableStateOf(DriverManager.getDrivers(context)) }
     var selectedDriverId by remember { mutableStateOf(DriverManager.getSelectedDriverId(context)) }
 
@@ -258,58 +265,68 @@ fun LauncherApp(
         }
     }
 
-    fun runWineExe(exePath: String, sc: Shortcut? = null) {
+    fun runWineExe(exePath: String, sc: Shortcut? = null, containerId: String = ContainerRegistry.activeId(context)) {
         if (isWineRunning || isSettingUp) return
+        val targetContainerName = ContainerRegistry.list(context).firstOrNull { it.id == containerId }?.name ?: containerId
         isWineRunning = true
         runningName = sc?.name ?: File(exePath).nameWithoutExtension
         scope.launch(Dispatchers.IO) {
-            val startMs = System.currentTimeMillis()
-            val launcherLog = StringBuffer()
-            var launched = false
-            val gaming = PerfRecorder.gamingMode(context) // skips session report; wine run log still written
-            try {
-                // PanVK drives Mali kbase only; warn (not block, an imported driver may differ) when no Mali node exists.
-                if (!File("/dev/mali0").exists() && !File("/dev/mali").exists()) {
-                    val w = "Warning: no Mali GPU device (/dev/mali0). PanVK needs a Mali GPU; Vulkan will likely fail on this device."
-                    launcherLog.append(w).append('\n')
-                    mainHandler.post { addLog(w); android.widget.Toast.makeText(context, w, android.widget.Toast.LENGTH_LONG).show() }
-                }
-                // Controller mapping (shortcut file, exe preset or default) must be set before Wine/X server start.
-                ControllerInput.config = ControllerConfig.resolve(context, sc?.id, exePath)
-                GameSession.set(sc, exePath)
-                ContainerManager.addRecent(context, exePath)
-                mainHandler.post {
-                    recentExes = ContainerManager.recentExes(context)
-                }
-                if (sc != null) {
-                    // Shortcut: per-game resolution (global display pref), lastPlayed, args/env/driver via LaunchOptions.
-                    // Game's own size applies to this run only; the saved default stays as it is.
-                    DisplayServer.launchOverride = sc.resolution.takeIf { Resolution.parse(it) != null }
-                    if (!BuiltinTests.isBuiltin(sc)) ShortcutStore.save(context, sc.copy(lastPlayed = System.currentTimeMillis()))
-                    mainHandler.post { addLog("Launch shortcut '${sc.name}' (${sc.id})") }
-                }
-                launched = true
-                PerfRecorder.start(context, sc, exePath)
-                ContainerManager.runExe(context, exePath, { line ->
-                    if (!gaming) launcherLog.append(line).append('\n')
-                    postLog(line)
-                }, sc?.let { ShortcutStore.launchOptions(context, it) })
-            } catch (t: Throwable) {
-                launcherLog.append("Run error: ${t.message}\n")
-                mainHandler.post { addLog("Run error: ${t.message}") }
-            } finally {
-                PerfRecorder.finish(context)
-                DisplayServer.launchOverride = null
-                mainHandler.post {
-                    isWineRunning = ContainerManager.isRunning()
-                    isContainerSetup = ContainerManager.isSetup(context)
-                }
-                // Game returned (exit, crash or driver failure): collect every log and show the Session logs screen.
-                if (!gaming) try {
-                    val dir = SessionLogs.collect(context, sc, exePath, startMs, launcherLog.toString(), launched)
-                    mainHandler.post { SessionLogsActivity.open(context, dir.name) }
+            ContainerRegistry.withContainer(context, containerId) {
+                val startMs = System.currentTimeMillis()
+                val launcherLog = StringBuffer()
+                var launched = false
+                val gaming = PerfRecorder.gamingMode(context) // skips session report; wine run log still written
+                try {
+                    // A shortcut can target a profile that has never been initialized. Set up only its
+                    // Wine prefix; ContainerManager.setup preserves files already stored in the profile.
+                    if (!ContainerManager.isSetup(context)) {
+                        mainHandler.post { addLog("Setting up Wine container before launching ${sc?.name ?: "game"}...") }
+                        ContainerManager.setup(context) { line -> postLog(line) }.getOrElse { throw it }
+                        mainHandler.post { addLog("Wine container setup complete.") }
+                    }
+                    // PanVK drives Mali kbase only; warn (not block, an imported driver may differ) when no Mali node exists.
+                    if (!File("/dev/mali0").exists() && !File("/dev/mali").exists()) {
+                        val w = "Warning: no Mali GPU device (/dev/mali0). PanVK needs a Mali GPU; Vulkan will likely fail on this device."
+                        launcherLog.append(w).append('\n')
+                        mainHandler.post { addLog(w); android.widget.Toast.makeText(context, w, android.widget.Toast.LENGTH_LONG).show() }
+                    }
+                    // Controller mapping (shortcut file, exe preset or default) must be set before Wine/X server start.
+                    ControllerInput.config = ControllerConfig.resolve(context, sc?.id, exePath)
+                    GameSession.set(sc, exePath)
+                    ContainerManager.addRecent(context, exePath)
+                    mainHandler.post {
+                        recentExes = ContainerManager.recentExes(context)
+                    }
+                    if (sc != null) {
+                        // Shortcut: per-game resolution (global display pref), lastPlayed, args/env/driver via LaunchOptions.
+                        // Game's own size applies to this run only; the saved default stays as it is.
+                        DisplayServer.launchOverride = sc.resolution.takeIf { Resolution.parse(it) != null }
+                        if (!BuiltinTests.isBuiltin(sc)) ShortcutStore.save(context, sc.copy(lastPlayed = System.currentTimeMillis()))
+                        mainHandler.post { addLog("Launch shortcut '${sc.name}' (${sc.id}) in container '$targetContainerName'") }
+                    }
+                    launched = true
+                    PerfRecorder.start(context, sc, exePath)
+                    ContainerManager.runExe(context, exePath, { line ->
+                        if (!gaming) launcherLog.append(line).append('\n')
+                        postLog(line)
+                    }, sc?.let { ShortcutStore.launchOptions(context, it) })
                 } catch (t: Throwable) {
-                    mainHandler.post { addLog("Session logs failed: $t") }
+                    launcherLog.append("Run error: ${t.message}\n")
+                    mainHandler.post { addLog("Run error: ${t.message}") }
+                } finally {
+                    PerfRecorder.finish(context)
+                    DisplayServer.launchOverride = null
+                    mainHandler.post {
+                        isWineRunning = ContainerManager.isRunning()
+                        isContainerSetup = ContainerManager.isSetup(context)
+                    }
+                    // Game returned (exit, crash or driver failure): collect every log and show the Session logs screen.
+                    if (!gaming) try {
+                        val dir = SessionLogs.collect(context, sc, exePath, startMs, launcherLog.toString(), launched)
+                        mainHandler.post { SessionLogsActivity.open(context, dir.name) }
+                    } catch (t: Throwable) {
+                        mainHandler.post { addLog("Session logs failed: ${t.message}") }
+                    }
                 }
             }
         }
@@ -477,12 +494,12 @@ fun LauncherApp(
     }
     WhatsNewDialog(enabled = !showStorageDialog)
 
-    fun runExeWithPermission(path: String, sc: Shortcut? = null) {
+    fun runExeWithPermission(path: String, sc: Shortcut? = null, containerId: String? = null) {
         val appFiles = context.filesDir.absolutePath
         val appData = context.applicationInfo.dataDir
         val privatePath = path.startsWith("$appFiles/") || path.startsWith("$appData/")
         if (privatePath || hasStoragePermission()) {
-            runWineExe(path, sc)
+            runWineExe(path, sc, containerId ?: ContainerRegistry.activeId(context))
         } else {
             pendingStoragePath = if (sc != null) "__SC__:${sc.id}" else path
             showStorageDialog = true
@@ -528,7 +545,11 @@ fun LauncherApp(
         }
     }
 
-    fun runShortcut(sc: Shortcut) = runExeWithPermission(ShortcutStore.resolveExe(context, sc.exe), sc)
+    fun runShortcut(sc: Shortcut) {
+        val containerId = ShortcutStore.containerForLaunch(context, sc)
+        val exePath = ShortcutStore.resolveExe(context, sc.exe, containerId)
+        runExeWithPermission(exePath, sc, containerId)
+    }
 
     // adb / script: LAUNCH_SHORTCUT intent extra (debug builds). Waits for container setup + idle Wine.
     val shortcutReq = ShortcutRequests.pending.value
@@ -660,7 +681,7 @@ fun LauncherApp(
         installResult.onSuccess { installed ->
             val updatedList = withContext(Dispatchers.IO) {
                 // Update: new version is in place, drop the superseded one(s).
-                if (st.status == ComponentStatus.UpdateAvailable) {
+                if (st.status == ComponentStatus.UpdateAvailable && st.entry.type != "Proton") {
                     st.installed.filter { it.dir != installed.dir }.forEach { ContentManager.delete(context, it) }
                 }
                 ContentManager.list(context)
@@ -758,6 +779,77 @@ fun LauncherApp(
                 onStop = { stopWine() },
                 onLaunch = { runShortcut(it) }
             )
+            AppTab.Containers -> {
+                val fileProfile = containerFilesId?.let { id -> containerProfiles.firstOrNull { it.id == id } }
+                if (fileProfile != null) {
+                    ContainerFileManagerScreen(
+                        containerName = fileProfile.name,
+                        containerDir = ContainerRegistry.directory(context, fileProfile.id),
+                        storageAccess = StorageAccess.granted(context),
+                        onBack = { containerFilesId = null },
+                        onRequestStorageAccess = {
+                            pendingStoragePath = null
+                            showStorageDialog = true
+                        }
+                    )
+                } else {
+                    ContainersScreen(
+                        profiles = containerProfiles,
+                        activeId = activeContainerId,
+                        busy = wineBusy,
+                        onSelect = { profile ->
+                            try {
+                                ContainerRegistry.select(context, profile.id)
+                                activeContainerId = profile.id
+                                isContainerSetup = ContainerManager.isSetup(context)
+                                addLog("Selected container: ${profile.name}")
+                            } catch (t: Throwable) {
+                                addLog("Could not select container: ${t.message}")
+                            }
+                        },
+                        onCreate = { name ->
+                            try {
+                                val profile = ContainerRegistry.create(context, name)
+                                containerProfiles = ContainerRegistry.list(context)
+                                ContainerRegistry.select(context, profile.id)
+                                activeContainerId = profile.id
+                                isContainerSetup = ContainerManager.isSetup(context)
+                                addLog("Created and selected container: ${profile.name}")
+                            } catch (t: Throwable) {
+                                addLog("Container creation failed: ${t.message}")
+                            }
+                        },
+                        onOpenFiles = { profile -> containerFilesId = profile.id },
+                        onOpenExplorer = { profile ->
+                            if (!wineBusy) {
+                                ContainerRegistry.select(context, profile.id)
+                                activeContainerId = profile.id
+                                isContainerSetup = ContainerManager.isSetup(context)
+                                runExplorer()
+                            }
+                        },
+                        onRename = { profile, name ->
+                            try {
+                                ContainerRegistry.rename(context, profile.id, name)
+                                containerProfiles = ContainerRegistry.list(context)
+                                addLog("Renamed container: ${profile.name} -> $name")
+                            } catch (t: Throwable) {
+                                addLog("Container rename failed: ${t.message}")
+                            }
+                        },
+                        onDelete = { profile ->
+                            try {
+                                addLog(ContainerRegistry.delete(context, profile.id))
+                                containerProfiles = ContainerRegistry.list(context)
+                                activeContainerId = ContainerRegistry.activeId(context)
+                                isContainerSetup = ContainerManager.isSetup(context)
+                            } catch (t: Throwable) {
+                                addLog("Container deletion failed: ${t.message}")
+                            }
+                        }
+                    )
+                }
+            }
             AppTab.Controls -> ControlsScreen(onLog = { addLog(it) })
             AppTab.Components -> ComponentsScreen(
                 catalog = ContentManager.CATALOG,
@@ -850,7 +942,6 @@ fun LauncherApp(
                     if (err != null) addLog(err) else addLog("Opened display")
                 },
                 onOpenScreen = { openScreen() },
-                onLaunchExplorer = { runExplorer() },
                 onRunCmdVer = { runWineArgs(listOf("cmd", "/c", "ver")) },
                 onPickExe = { launchExePickerWithPermission() },
                 onRunManualExe = { path -> runExeWithPermission(path) },

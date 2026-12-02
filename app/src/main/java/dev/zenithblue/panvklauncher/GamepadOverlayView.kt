@@ -60,7 +60,7 @@ object OverlayPrefs {
  * px scaled into the view, sends nothing to the pad, and reports taps as control ids via [onPreviewTap].
  */
 class GamepadOverlayView(context: Context) : View(context) {
-    private enum class Kind { STICK, DPAD, BTN, TRIG, TOGGLE, MENU, EXIT }
+    private enum class Kind { STICK, DPAD, BTN, TRIG }
 
     private class Ctl(val kind: Kind, val arg: Int, var label: String, val round: Boolean, val color: Int) {
         val rect = RectF()
@@ -129,30 +129,14 @@ class GamepadOverlayView(context: Context) : View(context) {
         return insets
     }
 
-    /** Hide everything except the HIDE/SHOW button. */
+    /** Hides all virtual controls; visibility is managed from the in-game menu. */
     var hidden = false
         set(v) { releaseAll(); field = v; invalidate() }
 
-    private var toggle: Ctl? = null
-    private var exitCtl: Ctl? = null
-    private var menuCtl: Ctl? = null
-    private fun active(): List<Ctl> = if (hidden) listOfNotNull(toggle, menuCtl, exitCtl) else ctls
+    private fun active(): List<Ctl> = if (hidden) emptyList() else ctls
 
-    /** MENU tapped: open the in-game menu. */
-    var onMenu: (() -> Unit)? = null
-
-    /** Called after EXIT was held for [EXIT_HOLD_MS]. */
-    var onExit: (() -> Unit)? = null
-    private val exitRun = Runnable {
-        exitCtl?.let { c -> owner.remove(c.pid); release(c) }
-        haptic(H_CONFIRM)
-        invalidate(); onExit?.invoke()
-    }
-    private var exitDownAt = 0L
-    private val EXIT_HOLD_MS = 1500L
-
-    // ---- haptics: press = click, release = light tick, stick/dpad direction change = tick, EXIT = confirm ----
-    private val H_PRESS = 0; private val H_RELEASE = 1; private val H_TICK = 2; private val H_CONFIRM = 3
+    // ---- haptics: press = click, release = light tick, stick/dpad direction change = tick ----
+    private val H_PRESS = 0; private val H_RELEASE = 1; private val H_TICK = 2
     private var lastTickAt = 0L
     private val vibrator: Vibrator? by lazy { context.getSystemService(Vibrator::class.java) }
 
@@ -168,8 +152,7 @@ class GamepadOverlayView(context: Context) : View(context) {
             if (!v.hasVibrator()) return
             val e = when (kind) {
                 H_PRESS -> VibrationEffect.EFFECT_HEAVY_CLICK
-                H_CONFIRM -> VibrationEffect.EFFECT_DOUBLE_CLICK
-                H_TICK -> VibrationEffect.EFFECT_CLICK
+                                H_TICK -> VibrationEffect.EFFECT_CLICK
                 else -> VibrationEffect.EFFECT_TICK
             }
             try { v.vibrate(VibrationEffect.createPredefined(e)) } catch (_: SecurityException) {}
@@ -194,7 +177,6 @@ class GamepadOverlayView(context: Context) : View(context) {
     private fun buildLayout(w: Int, h: Int) {
         releaseAll()
         ctls.clear()
-        toggle = null
         if (w <= 0 || h <= 0) return
         val sf = screenFactor(w, h)
         var last: List<Ctl> = emptyList()
@@ -209,9 +191,6 @@ class GamepadOverlayView(context: Context) : View(context) {
             }
         }
         ctls.addAll(last)
-        toggle = ctls.firstOrNull { it.kind == Kind.TOGGLE }
-        exitCtl = ctls.firstOrNull { it.kind == Kind.EXIT }
-        menuCtl = ctls.firstOrNull { it.kind == Kind.MENU }
     }
 
     private fun screenFactor(w: Int, h: Int) = (minOf(w, h) / resources.displayMetrics.density / 360f).coerceIn(0.85f, 2f)
@@ -295,13 +274,10 @@ class GamepadOverlayView(context: Context) : View(context) {
             add(Ctl(Kind.TRIG, 0, "LT", false, Color.WHITE), lStart, shY, shW / 2, shH / 2)
             add(Ctl(Kind.TRIG, 1, "RT", false, Color.WHITE), rEnd, shY, shW / 2, shH / 2)
         }
-        // Top row: BACK START HIDE MENU EXIT (EXIT = hold to confirm, red).
-        val x0 = (ax0 + ax1) / 2 - (5 * cw + 4 * g) / 2 + cw / 2
+        // Utility actions are available from the Android Back menu.
+        val x0 = (ax0 + ax1) / 2 - (2 * cw + g) / 2 + cw / 2
         add(Ctl(Kind.BTN, GamepadBridge.BTN_BACK, "SELECT", false, Color.WHITE), x0, cyC, cw / 2, cH / 2)
         add(Ctl(Kind.BTN, GamepadBridge.BTN_START, "START", false, Color.WHITE), x0 + (cw + g), cyC, cw / 2, cH / 2)
-        add(Ctl(Kind.TOGGLE, 0, if (hidden) "SHOW" else "HIDE", false, Color.WHITE), x0 + 2 * (cw + g), cyC, cw / 2, cH / 2)
-        add(Ctl(Kind.MENU, 0, "MENU", false, Color.WHITE), x0 + 3 * (cw + g), cyC, cw / 2, cH / 2)
-        add(Ctl(Kind.EXIT, 0, "EXIT", false, 0xFFF87171.toInt()), x0 + 4 * (cw + g), cyC, cw / 2, cH / 2)
         line.strokeWidth = maxOf(1.5f, 1.5f * dp * k)
         text.textSize = 13f * dp * maxOf(k, 0.85f)
         text.setShadowLayer(2f * dp, 0f, 0.5f * dp, 0xAA000000.toInt()) // keeps labels readable on bright games
@@ -339,13 +315,6 @@ class GamepadOverlayView(context: Context) : View(context) {
             }
             Kind.BTN -> { press(c, down); GamepadBridge.setVirtualButton(c.arg, down) }
             Kind.TRIG -> { press(c, down); GamepadBridge.setVirtualTrigger(c.arg == 0, if (down) 1f else 0f) }
-            Kind.TOGGLE -> { press(c, down); if (down) post { hidden = !hidden; c.label = if (hidden) "SHOW" else "HIDE" } }
-            Kind.MENU -> { press(c, down); if (down) post { onMenu?.invoke() } }
-            Kind.EXIT -> {
-                press(c, down)
-                removeCallbacks(exitRun)
-                if (down) { exitDownAt = SystemClock.uptimeMillis(); postDelayed(exitRun, EXIT_HOLD_MS); postInvalidateOnAnimation() }
-            }
         }
         if (c.kind == Kind.STICK) c.pressed = down
     }
@@ -473,16 +442,10 @@ class GamepadOverlayView(context: Context) : View(context) {
                         fill.color = c.color; fill.alpha = (o * 170 * a).toInt()
                         if (c.round) canvas.drawCircle(c.cx, c.cy, r.width() / 2f, fill) else canvas.drawRoundRect(r, r.height() / 2f, r.height() / 2f, fill)
                     }
-                    if (c.kind == Kind.EXIT && c.pressed) { // hold progress
-                        val p = ((SystemClock.uptimeMillis() - exitDownAt) / EXIT_HOLD_MS.toFloat()).coerceIn(0f, 1f)
-                        canvas.save(); canvas.clipRect(r.left, r.top, r.left + r.width() * p, r.bottom)
-                        fill.color = c.color; fill.alpha = 255; canvas.drawRoundRect(r, r.height() / 2f, r.height() / 2f, fill); canvas.restore()
-                        animating = true
-                    }
                     if (c.round) canvas.drawCircle(c.cx, c.cy, r.width() / 2f, line) else canvas.drawRoundRect(r, r.height() / 2f, r.height() / 2f, line)
                     // Pressed fill is the accent colour: white label on colour, black on the white fill of plain buttons.
                     if (a > 0.5f) { text.color = if (c.color == Color.WHITE) Color.BLACK else Color.WHITE; text.alpha = (o * 255).toInt() }
-                    drawFit(canvas, if (c.kind == Kind.EXIT && c.pressed) "HOLD" else caption(c), c.cx, c.cy, r.width() * 0.84f, 1f)
+                    drawFit(canvas, caption(c), c.cx, c.cy, r.width() * 0.84f, 1f)
                     canvas.restore()
                 }
             }

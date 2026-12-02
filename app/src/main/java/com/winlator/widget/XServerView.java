@@ -12,6 +12,7 @@ import com.winlator.xserver.XServer;
 @SuppressLint("ViewConstructor")
 public class XServerView extends GLSurfaceView {
     private final GLRenderer renderer;
+    private Runnable pointerIconUpdateListener;
 
     public XServerView(Context context, XServer xServer) {
         super(context);
@@ -26,5 +27,17 @@ public class XServerView extends GLSurfaceView {
 
     public GLRenderer getRenderer() {
         return renderer;
+    }
+
+    public void setPointerIconUpdateListener(Runnable listener) {
+        pointerIconUpdateListener = listener;
+    }
+
+    /** Marshal X11 cursor changes onto the Android UI thread. */
+    public void refreshPointerIcon() {
+        post(() -> {
+            Runnable listener = pointerIconUpdateListener;
+            if (listener != null) listener.run();
+        });
     }
 }

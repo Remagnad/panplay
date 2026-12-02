@@ -88,7 +88,10 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
         surfaceWidth = width;
         surfaceHeight = height;
         viewTransformation.update(width, height, xServer.screenInfo.width, xServer.screenInfo.height);
-        // Refresh the viewport after Android changes the surface size.
+        // Android may resize the surface after immersive mode hides system bars, after a rotation,
+        // or when the activity moves between display modes. Recompute glViewport with the new
+        // fitted rectangle on the next frame; otherwise the old viewport leaves the game shifted
+        // while TouchpadView already maps input using the new dimensions.
         viewportNeedsUpdate = true;
     }
 
@@ -158,18 +161,21 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
     public void onMapWindow(Window window) {
         xServerView.queueEvent(this::updateScene);
         xServerView.requestRender();
+        xServerView.refreshPointerIcon();
     }
 
     @Override
     public void onUnmapWindow(Window window) {
         xServerView.queueEvent(this::updateScene);
         xServerView.requestRender();
+        xServerView.refreshPointerIcon();
     }
 
     @Override
     public void onChangeWindowZOrder(Window window) {
         xServerView.queueEvent(this::updateScene);
         xServerView.requestRender();
+        xServerView.refreshPointerIcon();
     }
 
     @Override
@@ -188,7 +194,10 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
 
     @Override
     public void onUpdateWindowAttributes(Window window, Bitmask mask) {
-        if (mask.isSet(WindowAttributes.FLAG_CURSOR)) xServerView.requestRender();
+        if (mask.isSet(WindowAttributes.FLAG_CURSOR)) {
+            xServerView.requestRender();
+            xServerView.refreshPointerIcon();
+        }
     }
 
     @Override
@@ -257,6 +266,7 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
 
         quadVertices.disable();
     }
+
 
     // panvk-launcher: debug aid used by BuiltinXServer.dump().
     public String debugState() {
@@ -356,6 +366,7 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
     }
 
     public void setCursorVisible(boolean cursorVisible) {
+        if (this.cursorVisible == cursorVisible) return;
         this.cursorVisible = cursorVisible;
         xServerView.requestRender();
     }

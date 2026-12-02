@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Monitor
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -53,17 +52,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.io.File
 
-private fun openContainerInFileManager(ctx: android.content.Context) {
-    val uri = android.provider.DocumentsContract.buildRootUri("dev.zenithblue.panvklauncher.documents", "container")
-    val base = android.content.Intent(android.content.Intent.ACTION_VIEW)
-        .setDataAndType(uri, android.provider.DocumentsContract.Root.MIME_TYPE_ITEM)
-        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-    val ok = listOf("com.google.android.documentsui", "com.android.documentsui", null).any { pkg ->
-        runCatching { ctx.startActivity(android.content.Intent(base).also { if (pkg != null) it.setPackage(pkg) }) }.isSuccess
-    }
-    if (!ok) android.widget.Toast.makeText(ctx, "Open Files app → sidebar → PanPlay Wine container", android.widget.Toast.LENGTH_LONG).show()
-}
-
 /** App + Wine settings. Replaces the old "Wine" tab: every action it had is here. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -91,7 +79,6 @@ fun SettingsScreen(
     onToggleShm: (Boolean) -> Unit,
     onOpenDisplay: () -> Unit,
     onOpenScreen: () -> Unit,
-    onLaunchExplorer: () -> Unit,
     onRunCmdVer: () -> Unit,
     onPickExe: () -> Unit,
     onRunManualExe: (String) -> Unit,
@@ -114,17 +101,6 @@ fun SettingsScreen(
         ?.let { versionLabel(it) } ?: "not installed"
 
     PageList {
-        item { SectionTitle("Wine container") }
-        item {
-            SettingsCard {
-                Text("Browse drive_c in the Files app (enable Show hidden files for .wine)", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                val ctx = androidx.compose.ui.platform.LocalContext.current
-                Button(onClick = { openContainerInFileManager(ctx) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp)); Text("Open Wine container in file manager")
-                }
-            }
-        }
         item { SectionTitle("Wine environment") }
         item {
             SettingsCard {
@@ -286,14 +262,14 @@ fun SettingsScreen(
                 )
                 var mangoHudOpen by remember { mutableStateOf(false) }
                 OutlinedButton(onClick = { mangoHudOpen = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("MangoHud options...")
+                    Text("MangoHud options…")
                 }
                 if (mangoHudOpen) MangoHudPage(null, null) {
                     mangoHudEnabled = MangoHudSettings.effective(mangoHudContext, null).enabled
                     mangoHudOpen = false
                 }
                 Text(
-                    "MangoHud displays FPS and frame time for Vulkan games. OpenGL games need a Vulkan-based renderer such as Zink.",
+                    "MangoHud measures FPS and frame time at the Vulkan layer, including OpenGL games rendered through Zink. The bundled RC3 driver does not expose PanVK GPU-load/VRAM telemetry; use FPS and frame-time metrics for now.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -309,10 +285,6 @@ fun SettingsScreen(
         item {
             SettingsCard {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = onLaunchExplorer, enabled = actionEnabled, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp)); Text("Explorer")
-                    }
                     FilledTonalButton(onClick = onRunCmdVer, enabled = actionEnabled, modifier = Modifier.heightIn(min = 48.dp)) {
                         Icon(Icons.Rounded.Terminal, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp)); Text("wine cmd /c ver")

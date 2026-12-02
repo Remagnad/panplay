@@ -40,8 +40,10 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Stores MangoHud preferences and prepares the Vulkan layer for Wine.
- * Settings are shared by the graphics page and game launch.
+ * MangoHud (component "MangoHud", scripts/build-mangohud.sh): on/off plus every MangoHud.conf option, global and per game.
+ * Saved in prefs "mangohud" (key "global", "game_<shortcut id>" = per-game override). At launch [env] writes the
+ * MangoHud.conf and an implicit layer manifest pointing at the component's libMangoHud.so, and returns the env that
+ * the imagefs Vulkan loader (libvulkan.so.1 in Wine's unix side) needs to load it.
  */
 object MangoHudSettings {
     const val TYPE = "MangoHud"
@@ -153,7 +155,7 @@ object MangoHudSettings {
     private val ALL = GROUPS.flatMap { it.second }
 
     // Options with no data source inside an Android app (tested on Mali-G615 kbase, Android 14): shown greyed out.
-    // Options without a usable Android data source stay disabled.
+    // The MangoHud build also forces the switches among them off (runtimes/mangohud/android-bionic.patch).
     private const val NO_GPU = "Not available on this device: Android blocks the Mali GPU clock and sensor files for apps"
     val NOT_AVAILABLE: Map<String, String> = buildMap {
         // The bundled PanVK RC3 does not export PANVK_GPU_STATS; hide these metrics until a compatible driver is bundled.
@@ -220,9 +222,9 @@ object MangoHudSettings {
     }
 
     /** Env for the Wine process; empty when MangoHud is off for this game or the component is missing. */
-    fun env(c: Context, gameId: String?, containerDir: File): Map<String, String> {
+    fun env(c: Context, gameId: String?, containerDir: File, enabledOverride: Boolean? = null): Map<String, String> {
         val cfg = effective(c, gameId)
-        if (!cfg.enabled) return emptyMap()
+        if (!(enabledOverride ?: cfg.enabled)) return emptyMap()
         val lib = ContentManager.current(c, TYPE)?.let { File(it.dir, "lib/libMangoHud.so") }?.takeIf { it.isFile } ?: return emptyMap()
         val dir = File(containerDir, "mangohud").apply { mkdirs() }
         val layerDir = File(dir, "layer").apply { mkdirs() }
@@ -239,6 +241,8 @@ object MangoHudSettings {
             mapOf(
                 "MANGOHUD" to "1",
                 "MANGOHUD_POWER_SUPPLY" to File(dir, "power_supply").absolutePath,
+                // PanVK writes GPU load % (from its GPU timestamps) and VRAM used here; MangoHud reads it.
+                "PANVK_GPU_STATS" to File(dir, "gpu_stats").absolutePath,
                 "MANGOHUD_CONFIGFILE" to conf.absolutePath,
                 "VK_ADD_IMPLICIT_LAYER_PATH" to layerDir.absolutePath,
                 "VK_LOADER_LAYERS_DISABLE" to STOCK_LAYER
@@ -250,7 +254,7 @@ object MangoHudSettings {
 
     /**
      * Apps cannot read /sys/class/power_supply, so MangoHud's battery items read this mirror of BatteryManager
-     * (sysfs units: percent, microamps, microvolts, microwatts and microamp-hours), refreshed every second while Wine runs.
+     * (sysfs units: percent, microamps, microvolts, microwatts, and microamp hours), refreshed every second while Wine runs.
      */
     private fun startBatteryMirror(c: Context, root: File) {
         if (mirror?.isAlive == true) return
@@ -275,7 +279,7 @@ object MangoHudSettings {
                     fun put(n: String, v: Any) { val f = File(bat, "$n.tmp"); f.writeText("$v\n"); f.renameTo(File(bat, n)) }
                     if (pct in 0..100) put("capacity", pct)
                     put("status", status)
-                    // Some devices report current in milliamps rather than microamps.
+                    // Some devices report mA instead of µA: treat small magnitudes as mA.
                     val cur = if (ua == Long.MIN_VALUE || ua == 0L) null else if (kotlin.math.abs(ua) < 10_000) ua * 1000 else ua
                     if (cur != null && uv > 0) {
                         put("current_now", kotlin.math.abs(cur)); put("voltage_now", uv)
