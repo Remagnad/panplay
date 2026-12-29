@@ -10,11 +10,6 @@ on:
     branches:
       - main
   workflow_dispatch:
-    inputs:
-      panvk_so_url:
-        description: "URL of the unpublished PanVK .so matching bundled-driver.json"
-        required: false
-        type: string
 
 permissions:
   contents: read
@@ -86,34 +81,6 @@ jobs:
 
       - name: Validate component manifest and build pins
         run: python3 scripts/check-components.py validate
-
-      - name: Resolve pinned PanVK driver binary
-        id: driver
-        env:
-          PANVK_SO_URL: ${{ github.event.inputs.panvk_so_url || secrets.PANVK_SO_URL }}
-        run: |
-          set -euo pipefail
-          read -r published expected_sha < <(python3 -c '
-          import json
-          release = json.load(open("app/src/main/assets/bundled-driver.json"))["release"]
-          print(str(release.get("published", False)).lower(), release["sha256"])
-          ')
-          if [ "$published" = "true" ]; then
-            echo "PANVK_SO_PATH=" >> "$GITHUB_ENV"
-            echo "Driver is published; Gradle will fetch the pinned release asset."
-            exit 0
-          fi
-          if [ -z "$PANVK_SO_URL" ]; then
-            echo "::error::bundled-driver.json has published=false. Set repository secret PANVK_SO_URL or workflow_dispatch input panvk_so_url to the matching driver .so."
-            exit 1
-          fi
-          mkdir -p "$BUILD_DIR/panvk"
-          DRIVER_SO="$BUILD_DIR/panvk/libvulkan_panfrost.so"
-          curl --fail --location --retry 3 --retry-all-errors --output "$DRIVER_SO.part" "$PANVK_SO_URL"
-          printf '%s  %s\n' "$expected_sha" "$DRIVER_SO.part" | sha256sum -c -
-          mv "$DRIVER_SO.part" "$DRIVER_SO"
-          echo "PANVK_SO_PATH=$DRIVER_SO" >> "$GITHUB_ENV"
-          echo "OK driver matches bundled-driver.json ($expected_sha)"
 
       - name: Install Android and cross-build dependencies
         run: |
@@ -264,17 +231,12 @@ jobs:
       - name: Run unit tests and build full APK
         run: |
           set -euo pipefail
-          GRADLE_DRIVER_ARGS=()
-          if [ -n "$PANVK_SO_PATH" ]; then
-            GRADLE_DRIVER_ARGS+=("-PpanvkSo=$PANVK_SO_PATH")
-          fi
           ./gradlew --no-daemon --stacktrace \
             :app:testDebugUnitTest \
             :app:assembleDebug \
             -PbundleComponents=true \
             -PcomponentsDir="$COMPONENTS_DIR" \
-            -Pdx12AssetsDir="$BUILD_DIR/dx12-test-assets" \
-            "${GRADLE_DRIVER_ARGS[@]}"
+            -Pdx12AssetsDir="$BUILD_DIR/dx12-test-assets"
           APK=app/build/outputs/apk/debug/app-debug.apk
           test -s "$APK"
           echo "Full APK size:"
