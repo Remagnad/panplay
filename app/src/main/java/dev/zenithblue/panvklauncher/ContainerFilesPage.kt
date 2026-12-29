@@ -36,7 +36,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 @Composable
 fun ContainerFilesPage(
     enabled: Boolean,
-    onOpenExplorer: (ContainerProfile) -> Unit
+    onOpenExplorer: (ContainerProfile) -> Unit,
+    onSelectionChanged: () -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -118,18 +119,23 @@ fun ContainerFilesPage(
             busy = !enabled,
             onSelect = { profile ->
                 runCatching { ContainerRegistry.select(context, profile.id) }
-                    .onSuccess { refresh() }
+                    .onSuccess { refresh(); onSelectionChanged() }
                     .onFailure { report(it.message ?: "Could not select this container.") }
             },
             onCreate = { name ->
-                runCatching { ContainerRegistry.create(context, name) }
-                    .onSuccess { created -> refresh(); report("Created container ${created.name}") }
+                runCatching {
+                    ContainerRegistry.create(context, name).also { ContainerRegistry.select(context, it.id) }
+                }.onSuccess { created ->
+                    refresh()
+                    onSelectionChanged()
+                    report("Created container ${created.name}")
+                }
                     .onFailure { report(it.message ?: "Could not create this container.") }
             },
             onOpenFiles = { profile -> fileProfile = profile },
             onOpenExplorer = { profile ->
                 runCatching { ContainerRegistry.select(context, profile.id) }
-                    .onSuccess { refresh(); onOpenExplorer(profile) }
+                    .onSuccess { refresh(); onSelectionChanged(); onOpenExplorer(profile) }
                     .onFailure { report(it.message ?: "Could not select this container.") }
             },
             onRename = { profile, name ->
@@ -141,6 +147,7 @@ fun ContainerFilesPage(
                 val message = runCatching { ContainerRegistry.delete(context, profile.id) }
                     .getOrElse { it.message ?: "Could not delete this container." }
                 refresh()
+                onSelectionChanged()
                 report(message)
             },
             footer = { OldContainerList(enabled = enabled) }
