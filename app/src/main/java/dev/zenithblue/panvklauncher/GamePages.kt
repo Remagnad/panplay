@@ -210,11 +210,11 @@ fun GamePages(
         scroll.SaveableStateProvider(page?.name ?: "") {
             when (page) {
                 null -> {
-                    val problems = remember(info, g.components, Lang.tag) {
+                    val problems = remember(info, g.components, g.containerId, Lang.tag) {
                         info.missing.map { Lang.s(R.string.game_component_missing, it.label) } +
                             listOfNotNull(
                                 if (!info.exeExists) Lang.s(R.string.game_exe_missing) else null,
-                                if (info.arch == "i386") ContainerManager.wow64Problem(ctx, g.components)?.text else null
+                                if (info.arch == "i386") ContainerRegistry.withContainer(ctx, ShortcutStore.containerForLaunch(ctx, g)) { ContainerManager.wow64Problem(ctx, g.components)?.text } else null
                             )
                     }
                     val touch = remember(ctlRev, page, Lang.tag) { TouchLayouts.options(ctx, g.id).toMap()[TouchLayouts.assignment(ctx, g.id)] }
@@ -464,7 +464,7 @@ private fun Overlays(g: Shortcut, onEnv: (String, String) -> Unit) {
             "fps" to "fps", "fps,frametimes" to "fps,frametimes", "devinfo,fps,frametimes,gpuload,memory" to "devinfo,fps,frametimes,gpuload,memory"),
         g.env["DXVK_HUD"] ?: "", { onEnv("DXVK_HUD", it) }
     )
-    val exe = remember(g.exe) { File(ShortcutStore.resolveExe(ctx, g.exe, g.components)) }
+    val exe = remember(g.exe, g.components, g.containerId) { File(ShortcutStore.resolveExe(ctx, g.exe, g.components, g.containerId)) }
     val fo4 = exe.name.lowercase() in ContainerManager.FO4_EXES
     val args = remember(g.args) { ShortcutStore.splitArgs(g.args) }
     val large by produceState(remember(exe, args) { GameFolder.known(ctx, exe, args) == true }, exe, args) { value = withContext(Dispatchers.IO) { GameFolder.count(ctx, exe, args) } }
