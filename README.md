@@ -16,19 +16,22 @@ Download the APK from [Releases](https://github.com/Remagnad/panplay/releases). 
 ## Build
 
 The complete APK build is provided by the **Android APK** GitHub Actions workflow. It validates the
-component manifest, downloads and builds the pinned Wine-side components, fetches the pinned D3D12
-test data, runs unit tests, and verifies the assets inside the resulting APK.
+component manifest, downloads the PanVK driver pinned in `app/src/main/assets/bundled-driver.json`,
+downloads and builds the pinned Wine-side components, fetches the pinned D3D12 test data, runs unit
+tests, and verifies the assets inside the resulting APK.
 
 A local Gradle build also needs the Android SDK (NDK 29.0.14206865 and CMake 3.22.1), the component
-archives from `app/bundled-components.json`, the D3D12 test data, and a PanVK driver binary matching
-`app/src/main/assets/bundled-driver.json`. Use `-PpanvkSo=/path/to/libvulkan_panfrost.so` when the
-driver is not available from a published release. The helper scripts under `scripts/` build the
-pinned FEX, DXVK/VKD3D, Box64, audio, Mesa-Zink and MangoHud components; their versions are recorded
-in `scripts/components.env` and checked against `app/bundled-components.json`.
+archives from `app/bundled-components.json`, and the D3D12 test data. Gradle downloads the PanVK
+driver from the explicit HTTPS URL in `app/src/main/assets/bundled-driver.json`, verifies its
+SHA-256, and caches it under `~/.cache/panvk-launcher/`. Use
+`-PpanvkSo=/path/to/libvulkan_panfrost.so` only when intentionally testing a local driver override.
+The helper scripts under `scripts/` build the pinned FEX, DXVK/VKD3D, Box64, audio, Mesa-Zink and
+MangoHud components; their versions are recorded in `scripts/components.env` and checked against
+`app/bundled-components.json`.
 
-The current bundled driver metadata has `published=false`; for CI, provide the matching binary URL
-through the `PANVK_SO_URL` Actions secret or the `panvk_so_url` manual workflow input. Its SHA-256
-must match the value pinned in `bundled-driver.json`.
+The driver release URL, tag, asset name, and SHA-256 are all versioned together in
+`bundled-driver.json`. Updating the driver means updating that manifest; the workflow does not
+depend on repository secrets, Actions variables, or manual URL inputs for the driver.
 
 ## History
 
