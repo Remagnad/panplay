@@ -11,6 +11,16 @@ import java.nio.file.attribute.BasicFileAttributes
 
 /** File operations for container storage. */
 object ContainerFileOps {
+    fun isArchive(file: File): Boolean {
+        if (!file.isFile) return false
+        val name = file.name.lowercase()
+        return listOf(
+            ".tar.gz", ".tgz", ".tar.xz", ".txz",
+            ".zip", ".jar", ".apk", ".epub", ".7z", ".rar", ".tar",
+            ".cab", ".iso", ".cpio", ".lha", ".lzh", ".ar", ".xar", ".warc", ".mtree"
+        ).any { name.endsWith(it) }
+    }
+
     fun validName(name: String): Boolean =
         name.isNotBlank() && name != "." && name != ".." &&
             name.none { it == '/' || it == '\\' || it.isISOControl() }
@@ -95,6 +105,15 @@ object ContainerFileOps {
         Files.createDirectory(target.toPath())
         return target
     }
+
+    fun createZip(sources: List<File>, output: File): Int =
+        ContainerArchiveBackend.createArchive(sources, output, "zip")
+
+    fun create7z(sources: List<File>, output: File): Int =
+        ContainerArchiveBackend.createArchive(sources, output, "7zip")
+
+    fun extractArchive(archive: File, destination: File): Int =
+        ContainerArchiveBackend.extractArchive(archive, destination)
 
     private fun copyTree(source: File, target: File) {
         if (Files.isSymbolicLink(source.toPath())) {
