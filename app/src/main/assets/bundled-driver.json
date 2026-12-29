@@ -12,9 +12,10 @@
   "build": "Mesa 3d8cf514ed with patches/mesa-27 of commit 521d5e60aa",
   "release": {
     "repo": "zenithblue-oss/panvk-kbase-android",
-    "tag": "",
+    "tag": "panvk-kbase-v27.0.0",
     "asset": "libvulkan_panfrost-android-aarch64.so",
-    "published": false,
+    "url": "https://github.com/zenithblue-oss/panvk-kbase-android/releases/download/panvk-kbase-v27.0.0/libvulkan_panfrost-android-aarch64.so",
+    "published": true,
     "sha256": "96529f74c4e7d2eb0200c557e50c887157823b50ef68b264abf36a5c70f63388",
     "size": 31221680
   }
