@@ -325,13 +325,21 @@ fun LauncherApp(
      * Lets the container follow its Proton, then calls [retry]: with true to start, with false when the update failed, so
      * that [canStart] asks at once. Any other reason not to start is shown. [page]: see [canStart].
      */
-    fun updateThen(confirmed: Boolean, game: Map<String, String>, page: (() -> Int)?, retry: (Boolean) -> Unit) {
+    fun updateThen(
+        confirmed: Boolean,
+        game: Map<String, String>,
+        page: (() -> Int)?,
+        retry: (Boolean) -> Unit,
+        containerId: String? = null
+    ) {
         if (!wineIdle()) return
         val id = page?.invoke()
         isWineRunning = true
         scope.launch(Dispatchers.IO) {
-            val why = ContainerManager.followProton(context, game, confirmed) { postLog(it) }
-            val failed = ContainerManager.updateFailed(context, game)
+            val (why, failed) = ContainerRegistry.withContainer(context, containerId) {
+                val updateWhy = ContainerManager.followProton(context, game, confirmed) { postLog(it) }
+                updateWhy to ContainerManager.updateFailed(context, game)
+            }
             mainHandler.post {
                 isWineRunning = ContainerManager.isRunning()
                 if (id != null && !SessionFlow.holds(id)) return@post // cancelled
@@ -349,19 +357,27 @@ fun LauncherApp(
      * a failed update. [game]: the game's component versions. [retry] repeats the start; it gets the new [anyway],
      * true = start without the update and do not ask. [page]: opens the loading page of a game, and gives its [SessionView.id].
      */
-    fun canStart(anyway: Boolean, game: Map<String, String>, page: (() -> Int)? = null, retry: (Boolean) -> Unit): Boolean {
+    fun canStart(
+        anyway: Boolean,
+        game: Map<String, String>,
+        page: (() -> Int)? = null,
+        retry: (Boolean) -> Unit,
+        containerId: String? = null
+    ): Boolean {
         if (!wineIdle()) { SessionFlow.drop(); return false }
-        noProton = ContainerManager.needsProton(context, game)
+        noProton = ContainerRegistry.withContainer(context, containerId) { ContainerManager.needsProton(context, game) }
         if (noProton) { SessionFlow.drop(); return false }
         if (anyway) return true
-        if (ContainerManager.updateFailed(context, game)) {
+        val failed = ContainerRegistry.withContainer(context, containerId) { ContainerManager.updateFailed(context, game) }
+        if (failed) {
             SessionFlow.drop()
             question = StartQuestion(Lang.s(R.string.start_not_updated_title), ContainerManager.UPDATE_FAILED.text, Lang.s(R.string.common_try_again),
-                onYes = { updateThen(true, game, page, retry) }, onSkip = { retry(true) })
+                onYes = { updateThen(true, game, page, retry, containerId) }, onSkip = { retry(true) })
             return false
         }
-        if (!ContainerManager.updatePending(context, game)) return true
-        updateThen(false, game, page, retry)
+        val pending = ContainerRegistry.withContainer(context, containerId) { ContainerManager.updatePending(context, game) }
+        if (!pending) return true
+        updateThen(false, game, page, retry, containerId)
         return false
     }
 
@@ -369,18 +385,31 @@ fun LauncherApp(
      * Runs [start] when everything is installed that a start of [exe] uses, else asks; [retry] is the start with what the user
      * chose. Also asks before the first start with another Proton, because not everything comes along. [page]: see [canStart].
      */
-    fun whenUsable(sc: Shortcut?, exe: String?, retry: (Shortcut?) -> Unit, page: (() -> Int)? = null, start: () -> Unit) {
+    fun whenUsable(
+        sc: Shortcut?,
+        exe: String?,
+        retry: (Shortcut?) -> Unit,
+        page: (() -> Int)? = null,
+        start: () -> Unit,
+        containerId: String? = null
+    ) {
         val id = page?.invoke()
         scope.launch {
             val opts = sc?.let { ShortcutStore.launchOptions(context, it) } ?: LaunchOptions()
-            if (withContext(Dispatchers.IO) { ContainerManager.hasOwnUsers(context, opts.components) }) {
+            if (withContext(Dispatchers.IO) {
+                ContainerRegistry.withContainer(context, containerId) { ContainerManager.hasOwnUsers(context, opts.components) }
+            }) {
                 if (id != null && !SessionFlow.holds(id)) return@launch // cancelled
                 SessionFlow.drop()
                 question = StartQuestion(Lang.s(R.string.start_own_users_title),
                     Lang.s(R.string.start_own_users_text, ProtonPrefix.USERS_FROM, Words(R.string.settings_title)),
                     Lang.s(R.string.start_own_users_move), onYes = {
                         scope.launch {
-                            val why = withContext(Dispatchers.IO) { runCatching { ContainerManager.moveOwnUsers(context, opts.components) }.exceptionOrNull() }
+                            val why = withContext(Dispatchers.IO) {
+                                ContainerRegistry.withContainer(context, containerId) {
+                                    runCatching { ContainerManager.moveOwnUsers(context, opts.components) }.exceptionOrNull()
+                                }
+                            }
                             if (why == null) whenUsable(sc, exe, retry, page, start) else {
                                 addLog("The folder was not moved: ${why.message}")
                                 android.widget.Toast.makeText(context, Lang.s(R.string.start_not_moved, why as? UserMessage ?: why.message), android.widget.Toast.LENGTH_LONG).show()
@@ -390,7 +419,10 @@ fun LauncherApp(
                 return@launch
             }
             val (problems, notice) = withContext(Dispatchers.IO) {
-                ComponentChoice.problems(context, opts, exe?.let { ShortcutStore.findExeIn(it) ?: it }) to ContainerManager.newPrefixNotice(context, opts.components)
+                ContainerRegistry.withContainer(context, containerId) {
+                    ComponentChoice.problems(context, opts, exe?.let { ShortcutStore.findExeIn(it) ?: it }) to
+                        ContainerManager.newPrefixNotice(context, opts.components)
+                }
             }
             if (id != null && !SessionFlow.holds(id)) return@launch // cancelled
             if (problems.isNotEmpty() || notice != null) SessionFlow.drop()
