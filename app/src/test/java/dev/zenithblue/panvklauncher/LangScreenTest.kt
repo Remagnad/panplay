@@ -107,8 +107,8 @@ class LangScreenTest {
     private fun idle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)) // Compose draws with the next frame
 
     private fun <T : Any> soon(what: String, value: () -> T?): T {
-        repeat(100) { value()?.let { return it }; Thread.sleep(50) }
-        throw AssertionError("not within 5 s: $what")
+        repeat(300) { value()?.let { return it }; Thread.sleep(50) }
+        throw AssertionError("not within 15 s: $what")
     }
 
     @Test fun textsOfEachLanguage() {

@@ -146,7 +146,9 @@ class FirstStartTest {
             TarArchiveInputStream(p.inputStream.buffered(1 shl 20)).use { tar ->
                 while (true) { val entry = tar.nextTarEntry ?: break; bytes += if (entry.isDirectory) 4096 else (entry.size + 4095) / 4096 * 4096 }
             }
-            assertEquals(e.asset, bytes, e.unpacked)
+            val exit = p.waitFor()
+            assertEquals("${e.asset}: archive decoder exit code", 0, exit)
+            assertEquals("${e.asset}: unpacked byte count", e.unpacked, bytes)
         }
         assertTrue("about 1.8 GB", ContentManager.CATALOG.sumOf { it.unpacked } in 1_700_000_000..1_900_000_000)
     }

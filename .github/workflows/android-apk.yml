@@ -79,6 +79,17 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "configured=true" >> "$GITHUB_OUTPUT"
 
+      - name: Validate build script syntax
+        run: |
+          set -euo pipefail
+          find scripts -type f -name '*.sh' -exec sh -n {} +
+          python3 - <<'PY'
+          from pathlib import Path
+          for path in sorted(Path("scripts").rglob("*.py")):
+              compile(path.read_text(encoding="utf-8"), str(path), "exec")
+              print(f"OK Python syntax: {path}")
+          PY
+
       - name: Validate component manifest and build pins
         run: python3 scripts/check-components.py validate
 
@@ -110,15 +121,28 @@ jobs:
           echo "$BUILD_DIR/build-tools/bin" >> "$GITHUB_PATH"
           "$BUILD_DIR/build-tools/bin/meson" --version
 
-      - name: Restore pinned component cache
-        uses: actions/cache@v4
+      - name: Restore compiled component cache
+        id: component-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             .ci/components
             app/src/main/assets/deps/wow64/wowbox64.dll
-          key: panplay-components-${{ runner.os }}-${{ hashFiles('scripts/components.env', 'app/bundled-components.json', 'scripts/*.sh', 'scripts/*.py', 'runtimes/**') }}
+          key: panplay-components-${{ runner.os }}-${{ hashFiles('scripts/components.env', 'scripts/*.sh', 'scripts/*.py', 'runtimes/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            panplay-components-${{ runner.os }}-
+            panplay-components-${{ runner.os }}-${{ hashFiles('scripts/components.env', 'scripts/*.sh', 'scripts/*.py', 'runtimes/**') }}-
+
+      - name: Restore compiler and Gradle workspace cache
+        id: work-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .ci/build
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: panplay-work-${{ runner.os }}-${{ hashFiles('scripts/components.env', 'scripts/*.sh', 'scripts/*.py', 'runtimes/**', 'app/build.gradle.kts', 'build.gradle.kts', 'settings.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            panplay-work-${{ runner.os }}-${{ hashFiles('scripts/components.env', 'scripts/*.sh', 'scripts/*.py', 'runtimes/**', 'app/build.gradle.kts', 'build.gradle.kts', 'settings.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}-
 
       - name: Fetch prebuilt rootfs and Proton
         run: |
@@ -257,11 +281,11 @@ jobs:
       - name: Fetch pinned D3D12 Multithreading test data
         run: OUT="$BUILD_DIR/dx12-test-assets" sh scripts/fetch-dx12-test-assets.sh
 
-      - name: Run unit tests and build full APK
+      - name: Assemble full APK
+        id: apk
         run: |
           set -euo pipefail
           ./gradlew --no-daemon --stacktrace \
-            :app:testDebugUnitTest \
             :app:assembleDebug \
             -PbundleComponents=true \
             -PcomponentsDir="$COMPONENTS_DIR" \
@@ -271,9 +295,29 @@ jobs:
           echo "Full APK size:"
           ls -lh "$APK"
           python3 scripts/check-components.py verify-apk "$APK"
+          echo "built=true" >> "$GITHUB_OUTPUT"
+
+      - name: Run unit tests
+        run: |
+          ./gradlew --no-daemon --stacktrace \
+            :app:testDebugUnitTest \
+            -PbundleComponents=true \
+            -PcomponentsDir="$COMPONENTS_DIR" \
+            -Pdx12AssetsDir="$BUILD_DIR/dx12-test-assets"
+
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: panplay-test-reports-${{ github.run_number }}-${{ github.run_attempt }}
+          path: |
+            app/build/test-results/testDebugUnitTest/*.xml
+            app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Upload full APK
-        if: steps.signing.outputs.configured == 'true'
+        if: always() && steps.signing.outputs.configured == 'true' && steps.apk.outputs.built == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: panplay-full-debug-${{ github.sha }}
@@ -283,7 +327,28 @@ jobs:
           retention-days: 14
 
       - name: Skip publishing APK until persistent signing is configured
-        if: steps.signing.outputs.configured != 'true'
+        if: always() && steps.signing.outputs.configured != 'true' && steps.apk.outputs.built == 'true'
         run: |
-          echo "Build/tests completed, but no APK was published because the persistent signing key is not configured."
+          echo "The APK was assembled, but it was not uploaded because the persistent signing key is not configured."
           echo "Configure the four PANPLAY_DEBUG_KEY_* repository Actions secrets to publish the installable APK."
+
+      - name: Save component cache, even after a failed build
+        if: always() && steps.component-cache.outcome == 'success'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: |
+            .ci/components
+            app/src/main/assets/deps/wow64/wowbox64.dll
+          key: panplay-components-${{ runner.os }}-${{ hashFiles('scripts/components.env', 'scripts/*.sh', 'scripts/*.py', 'runtimes/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Save compiler and Gradle workspace, even after a failed build
+        if: always() && steps.work-cache.outcome == 'success'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: |
+            .ci/build
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: panplay-work-${{ runner.os }}-${{ hashFiles('scripts/components.env', 'scripts/*.sh', 'scripts/*.py', 'runtimes/**', 'app/build.gradle.kts', 'build.gradle.kts', 'settings.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}-${{ github.run_id }}-${{ github.run_attempt }}

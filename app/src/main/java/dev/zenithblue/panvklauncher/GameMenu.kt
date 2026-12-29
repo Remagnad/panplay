@@ -329,10 +329,10 @@ private fun QuickPage(
     frames()
     MenuSwitch(Icons.Rounded.TouchApp, Lang.s(R.string.menu_touch), !hidden) { onHide(!it) }
     ChoiceRow(
-        Icons.Rounded.TouchApp, "Touch input",
+        Icons.Rounded.TouchApp, Lang.s(R.string.menu_touch_input),
         listOf(TouchInputPrefs.TRACKPAD, TouchInputPrefs.ABSOLUTE),
         touchMode,
-        { if (it == TouchInputPrefs.TRACKPAD) "Trackpad" else "Absolute" }
+        { if (it == TouchInputPrefs.TRACKPAD) Lang.s(R.string.menu_touch_trackpad) else Lang.s(R.string.menu_touch_absolute) }
     ) { onTouchModeChanged(it) }
     MenuRow(Icons.Rounded.Keyboard, Lang.s(R.string.menu_keyboard), small = true) { MenuButton(Lang.s(R.string.menu_keyboard_spoken), onKeyboard) { Text(Lang.s(R.string.menu_keyboard_show)) } }
     OverlayRows(place = false)

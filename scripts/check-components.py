@@ -98,6 +98,15 @@ def validate() -> None:
         missing = sorted(expected_names - actual_built)
         raise ValueError(f"build manifest mismatch; extra={extra}, missing={missing}")
 
+    catalog_source = ROOT / "app" / "src" / "main" / "java" / "dev" / "zenithblue" / "panvklauncher" / "Contents.kt"
+    catalog_text = catalog_source.read_text(encoding="utf-8")
+    catalog_assets = set(re.findall(r'\basset\s*=\s*"components/([^"]+)"', catalog_text))
+    manifest_assets = set(by_name)
+    if catalog_assets != manifest_assets:
+        missing = sorted(manifest_assets - catalog_assets)
+        stale = sorted(catalog_assets - manifest_assets)
+        raise ValueError(f"ContentManager.CATALOG vs bundled-components.json mismatch; missing={missing}, stale={stale}")
+
     url_components = [item for item in components if item.get("url")]
     if not url_components:
         raise ValueError("manifest has no downloadable components")

@@ -20,6 +20,9 @@
     <string name="menu_fg">FG %1$s</string>
     <!-- Switch: the touch controls are over the game. Also their name in the list of controllers. -->
     <string name="menu_touch">Touch controls</string>
+    <string name="menu_touch_input">Touch input</string>
+    <string name="menu_touch_trackpad">Trackpad</string>
+    <string name="menu_touch_absolute">Absolute</string>
     <!-- Name of a row with the button menu_keyboard_show. -->
     <string name="menu_keyboard">Keyboard</string>
     <!-- Button, short: brings the keyboard of the phone. max 10 characters. -->
