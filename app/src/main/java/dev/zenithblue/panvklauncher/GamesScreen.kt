@@ -219,7 +219,7 @@ fun GamesScreen(
     val page = opened?.let { id -> (games + builtin).firstOrNull { it.id == id } }
     if (page == null) GlassPage(
         bar = {
-            GamesBar(search, { search = it }, canSearch = tests == null && (games.isNotEmpty() || search.isNotEmpty()), stores, onSettings)
+            GamesBar(search, { search = it }, canSearch = tests == null && (games.isNotEmpty() || search.isNotEmpty()), stores, onContainers, onSettings)
             AnimatedVisibility(visible = busy) { RunningBanner(runningName, onStop) }
         },
         fab = {
@@ -380,7 +380,7 @@ fun GamesScreen(
 /** Logo, search, list switch, downloads and settings. On a phone in portrait the search opens in place of the logo and the switch. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun GamesBar(search: String, onSearch: (String) -> Unit, canSearch: Boolean, stores: Boolean, onSettings: () -> Unit) {
+private fun GamesBar(search: String, onSearch: (String) -> Unit, canSearch: Boolean, stores: Boolean, onContainers: () -> Unit, onSettings: () -> Unit) {
     val wide = LocalConfiguration.current.screenWidthDp >= 600
     var open by GamesSearch::open
     val close = GamesSearch::close
@@ -402,6 +402,7 @@ private fun GamesBar(search: String, onSearch: (String) -> Unit, canSearch: Bool
                 ListSwitch()
             }
             if (stores) DownloadsIcon()
+            IconButton(onClick = onContainers) { Icon(Icons.Rounded.Folder, contentDescription = Lang.s(R.string.settings_tab_wine)) }
             IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, contentDescription = Lang.s(R.string.settings_title)) }
         },
         expandedHeight = searchBarHeight(),
