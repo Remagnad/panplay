@@ -73,7 +73,7 @@ fun OldContainerList(enabled: Boolean) {
     val scope = rememberCoroutineScope()
     var changes by remember { mutableIntStateOf(0) }
     var deleting by remember { mutableStateOf<File?>(null) }
-    val old = remember(changes, enabled) { ContainerRescue.old(ctx.filesDir) }
+    val old = remember(changes, enabled) { ContainerRescue.oldAt(ContainerRegistry.activeDir(ctx)) }
     for (f in old) Row(verticalAlignment = Alignment.CenterVertically) {
         Text(Lang.s(R.string.windows_old, f.name), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         IconButton(onClick = { deleting = f }, enabled = enabled) {
@@ -93,7 +93,7 @@ fun OldContainerList(enabled: Boolean) {
                 TextButton(enabled = own != null, onClick = {
                     deleting = null
                     scope.launch {
-                        val ok = withContext(Dispatchers.IO) { runCatching { ContainerRescue.deleteOld(ctx.filesDir, f) }.isSuccess }
+                        val ok = withContext(Dispatchers.IO) { runCatching { ContainerRescue.deleteOldAt(ContainerRegistry.activeDir(ctx), f) }.isSuccess }
                         if (!ok) android.widget.Toast.makeText(ctx, Lang.s(R.string.common_not_deleted), android.widget.Toast.LENGTH_LONG).show()
                         changes++
                     }
