@@ -95,7 +95,7 @@ class LangScreenTest {
         ReflectionHelpers.setStaticField(Lang::class.java, "english", none)
         // Robolectric runs several simulated processes in one JVM. Reset the Compose state too,
         // otherwise init() can mistake the previous test's language for this process's initial one.
-        ReflectionHelpers.getStaticField<MutableState<Any>>(Lang::class.java, "shown\$delegate").value = none
+        (Lang::class.java.getDeclaredField("shown\$delegate").apply { isAccessible = true }.get(null) as MutableState<Any?>).value = none
         val info = app.packageManager.resolveContentProvider(ContainerDocumentsProvider.AUTHORITY, 0)!!
         Robolectric.buildContentProvider(ContainerDocumentsProvider::class.java).create(info)
     }
