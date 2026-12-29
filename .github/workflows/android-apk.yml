@@ -84,6 +84,9 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "configured=true" >> "$GITHUB_OUTPUT"
 
+      - name: Validate component manifest and build pins
+        run: python3 scripts/check-components.py validate
+
       - name: Resolve pinned PanVK driver binary
         id: driver
         env:
@@ -111,9 +114,6 @@ jobs:
           mv "$DRIVER_SO.part" "$DRIVER_SO"
           echo "PANVK_SO_PATH=$DRIVER_SO" >> "$GITHUB_ENV"
           echo "OK driver matches bundled-driver.json ($expected_sha)"
-
-      - name: Validate component manifest and build pins
-        run: python3 scripts/check-components.py validate
 
       - name: Install Android and cross-build dependencies
         run: |
