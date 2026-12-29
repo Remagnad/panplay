@@ -46,7 +46,9 @@ object ContainerRegistry {
                 .putBoolean(KEY_MIGRATED, true)
                 .apply()
         } else if (profiles.isEmpty()) {
-            throw IllegalStateException("PanPlay has no containers registered")
+            // A missing/corrupted registry must not hide profile directories that can still be recovered below.
+            profiles = listOf(ContainerProfile(DEFAULT_ID, DEFAULT_ID))
+            prefs.edit().putString(KEY_PROFILES, encode(profiles)).apply()
         }
 
         // PanPlay used files/containers/<profile-id> before 1.4.1. The upstream
@@ -89,7 +91,15 @@ object ContainerRegistry {
                     throw IOException("Could not create Proton prefix directory")
                 }
                 val destination = File(destinationRoot, oldDir.name)
-                if (!destination.exists()) moveDirectory(oldDir, destination)
+                if (!destination.exists()) {
+                    moveDirectory(oldDir, destination)
+                } else {
+                    // A partially completed migration may leave both copies. Preserve the older one as a
+                    // separately visible profile instead of silently abandoning it or overwriting the newer prefix.
+                    val id = uniqueId(recovered, "recovered-proton-${oldDir.name}")
+                    moveDirectory(oldDir, File(root, id))
+                    recovered += ContainerProfile(id, "Recovered Proton ${oldDir.name}")
+                }
             } else if (isPrefixDirectory(oldDir)) {
                 val preferred = oldDir.name.takeIf { it.matches(Regex("[a-zA-Z0-9_-]{1,64}")) } ?: "recovered"
                 val id = uniqueId(recovered, preferred)
