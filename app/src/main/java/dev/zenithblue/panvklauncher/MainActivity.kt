@@ -1399,7 +1399,8 @@ fun LauncherApp(
                 "environment" -> WineEnvironment(isContainerSetup, isSettingUp, isWineRunning, running, installedComponents, selectedDriver, onStop = { stopWine() })
                 "container" -> ContainerFilesPage(
                     enabled = !isWineRunning && !isSettingUp,
-                    onOpenExplorer = { runExplorer() }
+                    onOpenExplorer = { runExplorer() },
+                    onSelectionChanged = { isContainerSetup = ContainerManager.isSetup(context) }
                 )
                 "tools" -> WineTools(
                     actionEnabled = wineReady,
