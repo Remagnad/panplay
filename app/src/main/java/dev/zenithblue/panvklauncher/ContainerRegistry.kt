@@ -112,6 +112,7 @@ object ContainerRegistry {
         // If an older build had already moved files/container into wine-profiles/default,
         // retain that profile. A second files/container can be a newer prefix created by
         // 1.4.1; expose it as a separate recovered profile instead of overwriting either.
+        var legacyAsideProfileId = DEFAULT_ID
         if (currentPrefix.isDirectory && currentPrefix.listFiles().orEmpty().isNotEmpty()) {
             val legacyDefault = File(root, DEFAULT_ID)
             if (!isPrefixDirectory(legacyDefault) && legacyDefault.listFiles().orEmpty().isEmpty()) {
@@ -122,7 +123,42 @@ object ContainerRegistry {
                 val target = File(root, id)
                 moveDirectory(currentPrefix, target)
                 recovered += ContainerProfile(id, "Recovered current prefix")
+                legacyAsideProfileId = id
             }
+        }
+
+        // Before named profiles existed, interrupted setup/repair backups lived beside filesDir/container.
+        // Move them with the prefix; otherwise the current profile would look ready and silently ignore
+        // the only recoverable Windows files/saves from the interrupted operation.
+        val legacyAsidePattern = Regex("container\\.old-\\d+")
+        val oldAsides = context.filesDir.listFiles().orEmpty()
+            .filter { it.isDirectory && legacyAsidePattern.matches(it.name) }
+            .sortedBy { it.name.substringAfterLast("old-").toIntOrNull() ?: Int.MAX_VALUE }
+        var nextAside = folders(root, "$legacyAsideProfileId.old-").lastOrNull()
+            ?.name?.substringAfterLast("old-")?.toIntOrNull() ?: 0
+        for (old in oldAsides) {
+            val requested = old.name.substringAfterLast("old-").toIntOrNull() ?: continue
+            var number = requested
+            var target = File(root, "$legacyAsideProfileId.old-$number")
+            while (target.exists()) {
+                number = maxOf(number + 1, nextAside + 1)
+                target = File(root, "$legacyAsideProfileId.old-$number")
+            }
+            moveDirectory(old, target)
+            nextAside = maxOf(nextAside, number)
+        }
+
+        // Recover profile folders if preferences were lost. Backup folders (profile.old-N) are
+        // intentionally excluded: ContainerRescue owns those and exposes them in its recovery list.
+        val knownIds = recovered.map { it.id }.toMutableSet()
+        val asideDirectory = Regex("[A-Za-z0-9_-]{1,64}\\.old-\\d+")
+        for (orphan in root.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }) {
+            if (orphan.name in knownIds || asideDirectory.matches(orphan.name) || !isPrefixDirectory(orphan)) continue
+            val id = orphan.name.takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,64}")) }
+                ?.takeIf { it !in knownIds } ?: uniqueId(recovered, "recovered-profile")
+            if (id != orphan.name) moveDirectory(orphan, File(root, id))
+            recovered += ContainerProfile(id, "Recovered ${orphan.name}")
+            knownIds += id
         }
 
         profiles = recovered.distinctBy { it.id }
