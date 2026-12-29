@@ -119,9 +119,11 @@ val syncMainAssets = tasks.register<Sync>("syncMainAssets") {
     outputs.upToDateWhen { false }
     into(mainAssetsDir)
     from("src/main/assets") { exclude("bundled-driver.json") }
-    from(licenseTexts.values) {
-        into("licenses")
-        rename { name -> licenseTexts.entries.first { it.value.name == name }.key }
+    licenseTexts.forEach { (assetName, licenseFile) ->
+        from(licenseFile) {
+            into("licenses")
+            rename { assetName }
+        }
     }
     doFirst {
         licenseTexts.values.forEach {
