@@ -14,7 +14,8 @@ val bundledDriver = groovy.json.JsonSlurper()
 @Suppress("UNCHECKED_CAST")
 val bundledRelease = bundledDriver["release"] as Map<String, Any?>
 val pinnedSha = bundledRelease["sha256"] as String
-val pinnedUrl = "https://github.com/${bundledRelease["repo"]}/releases/download/${bundledRelease["tag"]}/${bundledRelease["asset"]}"
+val pinnedUrl = (bundledRelease["url"] as? String)?.takeIf { it.startsWith("https://") }
+    ?: throw GradleException("release.url must be a public HTTPS URL in bundled-driver.json")
 val pinnedCache = File(System.getProperty("user.home"), ".cache/panvk-launcher/${pinnedSha}.so")
 
 fun sha256Of(f: File): String {
