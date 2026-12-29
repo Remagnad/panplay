@@ -2,6 +2,7 @@ package com.winlator.renderer;
 
 import android.opengl.GLES11Ext;
 import android.opengl.GLES20;
+import android.opengl.GLES30;
 
 import com.winlator.xserver.Drawable;
 
@@ -85,9 +86,84 @@ public class Texture {
         this.needsUpdate = needsUpdate;
     }
 
+    /** panvk-launcher EGL present path: one texture with an EGLImage per AHardwareBuffer of the drawable; eglFailed falls back to uploads. */
+    private int[] ahbTextures;
+    private long[] eglImages;
+    private int ahbSet; // of the drawable, see Drawable.replaceAhbs()
+    private boolean eglFailed = false;
+
+    private boolean createAhbTextures(Drawable drawable) {
+        final int count = drawable.getAhbCount();
+        int[] textures = new int[count];
+        long[] images = new long[count];
+        boolean ok = true;
+        for (int i = 0; i < count; i++) {
+            allocateTexture(drawable.width, drawable.height, null);
+            textures[i] = textureId;
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId);
+            images[i] = bindAhb(drawable.getAhb(i));
+            if (images[i] != 0) {
+                // X11 BGRA bytes in an RGBA8 buffer.
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES30.GL_TEXTURE_SWIZZLE_R, 0x1905 /* GL_BLUE */);
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES30.GL_TEXTURE_SWIZZLE_B, GLES30.GL_RED);
+            }
+            else ok = false;
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0);
+        }
+        ahbTextures = textures;
+        eglImages = images;
+        ahbSet = drawable.getAhbSet();
+        textureId = textures[drawable.getShownAhb()];
+        return ok;
+    }
+
+    /** Frame generation: samples buffer [i] of the drawable, which can be older than the newest one. False: not possible. */
+    boolean showAhb(Drawable drawable, int i) {
+        if (ahbTextures != null && ahbSet != drawable.getAhbSet()) destroy();
+        if (eglFailed || i >= drawable.getAhbCount()) return false;
+        if (ahbTextures == null && !createAhbTextures(drawable)) {
+            eglFailed = true;
+            destroy();
+            return false;
+        }
+        textureId = ahbTextures[i];
+        return true;
+    }
+
+    /** Frame generation: a texture for one AHardwareBuffer with a generated frame. False: not possible. */
+    boolean allocateAhb(short width, short height, long ahb) {
+        allocateTexture(width, height, null);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId);
+        ahbTextures = new int[]{textureId};
+        eglImages = new long[]{bindAhb(ahb)};
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0);
+        return eglImages[0] != 0;
+    }
+
     public void updateFromDrawable(Drawable drawable) {
         ByteBuffer data = drawable.getData();
         if (data == null) return;
+
+        if (drawable.getAhbCount() > 0 && !eglFailed) {
+            if (ahbTextures != null && ahbSet != drawable.getAhbSet()) destroy();
+            if (ahbTextures == null && !createAhbTextures(drawable)) {
+                eglFailed = true;
+                destroy();
+                updateFromDrawable(drawable);
+                return;
+            }
+            if (needsUpdate) {
+                final int i = drawable.takeAhb();
+                textureId = ahbTextures[i];
+                if (drawable.isAhbRebind()) {
+                    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId);
+                    targetImage(eglImages[i]);
+                    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0);
+                }
+            }
+            needsUpdate = false;
+            return;
+        }
 
         if (!isAllocated()) {
             allocateTexture(drawable.width, drawable.height, data);
@@ -118,7 +194,18 @@ public class Texture {
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
     }
 
+    private static native long bindAhb(long ahb);
+    private static native void targetImage(long image);
+    private static native void destroyImage(long image);
+
     public void destroy() {
+        if (ahbTextures != null) {
+            for (long image : eglImages) if (image != 0) destroyImage(image);
+            GLES20.glDeleteTextures(ahbTextures.length, ahbTextures, 0);
+            ahbTextures = null;
+            eglImages = null;
+            textureId = 0;
+        }
         if (textureId > 0) {
             int[] textureIds = new int[]{textureId};
             GLES20.glDeleteTextures(textureIds.length, textureIds, 0);

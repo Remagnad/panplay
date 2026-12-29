@@ -20,11 +20,23 @@ data class Driver(
     val bundled: Boolean,
     val buildId: String = "",
     val sha256: String = "",
-    val driverVersion: String = ""
+    val driverVersion: String = "",
+    /** Set for a driver from the download page. */
+    val source: ContentSource? = null
 ) {
-    /** "PanVK Kbase - beta.9 (...)" style one-liner for dropdowns and the launch card. */
-    val label: String get() = if (version.isEmpty()) name else "$name — $version"
+    /** "Mesa PanVK — 26.3.0-devel (git-0123456789)" style one-liner for dropdowns and the launch card. */
+    val label: String get() = if (version.isEmpty()) name else "$name — $shownVersion"
+    /** [version] itself goes into the reports, so it is English. */
+    val shownVersion get() = if (version == UNKNOWN) Lang.s(R.string.drivers_version_unknown) else version
+
+    companion object { const val UNKNOWN = "unknown" }
 }
+
+/**
+ * "Mesa 27.0.0-devel (git-0123456789, 2026-12-24)" without what follows the commit: a build date, and in older drivers a patch level.
+ * Only for the screen. Result files and logs keep the driver's own text.
+ */
+fun withoutBuildDate(driver: String): String = driver.replace(Regex("""(\(git-[0-9a-f]+), [^)]*\)"""), "$1)")
 
 object DriverManager {
 
@@ -43,7 +55,7 @@ object DriverManager {
         val m = bundledMeta(context)
         val lib = context.applicationInfo.nativeLibraryDir + "/libvulkan_panfrost.so"
         if (m == null) {
-            return Driver(LEGACY_BUNDLED_ID, "PanVK (bundled)", "Bundled Panfrost Vulkan driver", "Mesa / PanVK", "unknown", lib, true)
+            return Driver(LEGACY_BUNDLED_ID, "PanVK (bundled)", "Bundled Panfrost Vulkan driver", "Mesa / PanVK", Driver.UNKNOWN, lib, true)
         }
         val commit = m.optString("sourceCommit", "")
         val series = m.optString("patchSeriesId", "").removePrefix("sha256:")
@@ -57,7 +69,7 @@ object DriverManager {
             name = m.optString("name", "PanVK"),
             description = m.optString("description", ""),
             author = m.optString("author", "abhay-byte"),
-            version = m.optString("displayVersion", m.optString("packageVersion", "")),
+            version = withoutBuildDate(m.optString("displayVersion", m.optString("packageVersion", ""))),
             libPath = lib,
             bundled = true,
             buildId = build,
@@ -88,11 +100,23 @@ object DriverManager {
         prefs.edit().putString("driver_migrated", newId).apply()
     }
 
-    /** Resolve a possibly legacy id ("bundled") to a driver in [drivers]. */
-    fun find(context: Context, drivers: List<Driver>, id: String): Driver? {
-        val want = if (id == LEGACY_BUNDLED_ID) bundledId(context).ifEmpty { id } else id
-        return drivers.firstOrNull { it.id == want }
-    }
+    /**
+     * Ids of drivers that older app versions carried (git history of bundled-driver.json). The id changes with every build,
+     * and [migrateLegacy] wrote it into games, so they mean "the bundled driver". An installed driver with the id goes first.
+     */
+    private val FORMER_BUNDLED =
+        Regex("mesa-panvk-.*-git-[0-9a-f]+|panvk-kbase-g615-.*|panvk-kbase-0\\.1\\.0-(rc2|rc3(-lowmem)?|rc5-universal-\\d+)")
+
+    /** Driver for a stored [id] in [drivers], or null when it is not installed. */
+    fun find(context: Context, drivers: List<Driver>, id: String): Driver? = find(drivers, id)
+
+    fun find(drivers: List<Driver>, id: String): Driver? =
+        drivers.firstOrNull { it.id == id }
+            ?: if (id == LEGACY_BUNDLED_ID || FORMER_BUNDLED.matches(id)) drivers.firstOrNull { it.bundled } else null
+
+    /** The driver a start uses: the game's own choice, else the global one. Null when that one is not installed. */
+    fun chosen(context: Context, drivers: List<Driver>, gameDriver: String): Driver? =
+        find(drivers, gameDriver.ifEmpty { getSelectedDriverId(context) })
 
     fun getDrivers(context: Context): List<Driver> {
         migrateLegacy(context)
@@ -121,10 +145,10 @@ object DriverManager {
 
                     val name = json.optString("name", dir.name)
                     val description = json.optString("description", "")
-                    val author = json.optString("author", "Unknown")
+                    val author = json.optString("author", "")
                     val pkgVer = json.optString("packageVersion", "")
                     val drvVer = json.optString("driverVersion", "")
-                    val version = if (pkgVer.isNotEmpty()) pkgVer else drvVer.ifEmpty { "unknown" }
+                    val version = pkgVer.ifEmpty { withoutBuildDate(drvVer) }.ifEmpty { Driver.UNKNOWN }
 
                     list.add(
                         Driver(
@@ -137,7 +161,8 @@ object DriverManager {
                             bundled = false,
                             buildId = buildIdOf(json),
                             sha256 = json.optString("sha256", ""),
-                            driverVersion = drvVer
+                            driverVersion = drvVer,
+                            source = ContentSource.read(dir)
                         )
                     )
                 } catch (_: Exception) {
@@ -160,7 +185,7 @@ object DriverManager {
             driversDir.mkdirs()
         }
 
-        val tempDir = File(context.filesDir, "staging/import_${System.nanoTime()}")
+        val tempDir = File(ContentManager.staging(context.filesDir), "import_${System.nanoTime()}")
         if (!tempDir.mkdirs()) {
             return@withContext Result.failure(IOException("Failed to create temporary directory for extraction"))
         }
@@ -233,6 +258,9 @@ object DriverManager {
                 throw IllegalArgumentException("Library file '$libraryName' specified in meta.json was not found in archive")
             }
 
+            File(tempDir, ContentSource.FILE).delete() // only the download page may say where a driver comes from
+            if (DriverUpdate.isGlibcSo(libFile)) throw UserMessage(R.string.drivers_glibc)
+
             val rawName = metaJson.optString("name", "driver")
             var sanitized = rawName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifEmpty { "driver" }
             if (sanitized == "bundled" || sanitized == bundledId(context) || sanitized == "."|| sanitized == ".." || sanitized.startsWith(".")) {
@@ -263,10 +291,10 @@ object DriverManager {
             val finalLibFile = File(targetDir, libraryName)
             val name = metaJson.optString("name", targetDir.name)
             val description = metaJson.optString("description", "")
-            val author = metaJson.optString("author", "Unknown")
+            val author = metaJson.optString("author", "")
             val pkgVer = metaJson.optString("packageVersion", "")
             val drvVer = metaJson.optString("driverVersion", "")
-            val version = if (pkgVer.isNotEmpty()) pkgVer else drvVer.ifEmpty { "unknown" }
+            val version = pkgVer.ifEmpty { withoutBuildDate(drvVer) }.ifEmpty { Driver.UNKNOWN }
 
             val driver = Driver(
                 id = targetDir.name,
@@ -293,12 +321,12 @@ object DriverManager {
     /** Store a verified GitHub release .so like an imported package: drivers/<id>/{meta.json, .so}. */
     fun installRelease(context: Context, so: File, r: DriverUpdate.Release) {
         val dir = File(context.filesDir, "drivers/${releaseId(r)}")
-        val stage = File(context.filesDir, "staging/update_${System.nanoTime()}").apply { mkdirs() }
+        val stage = File(ContentManager.staging(context.filesDir), "update_${System.nanoTime()}").apply { mkdirs() }
         try {
             so.copyTo(File(stage, "libvulkan_panfrost.so"), overwrite = true)
             File(stage, "meta.json").writeText(
                 JSONObject()
-                    .put("name", "PanVK Kbase — ${r.label}")
+                    .put("name", "Mesa PanVK")
                     .put("packageVersion", r.version)
                     .put("description", "Downloaded from GitHub release ${r.tag} (${DriverUpdate.ASSET}), SHA-256 and ELF verified.")
                     .put("author", "abhay-byte")
@@ -307,7 +335,7 @@ object DriverManager {
                     .put("sourceTag", r.tag)
                     .toString(2)
             )
-            if (dir.exists()) ContentManager.deleteTree(dir)
+            if (dir.exists()) moveAway(context, dir)
             dir.parentFile?.mkdirs()
             if (!stage.renameTo(dir)) throw IOException("Could not move driver into ${dir.absolutePath}")
         } finally {
@@ -318,16 +346,16 @@ object DriverManager {
     fun deleteDriver(context: Context, driver: Driver): Boolean {
         if (driver.bundled) return false
         val dir = File(context.filesDir, "drivers/${driver.id}")
-        return if (dir.exists()) {
-            try {
-                ContentManager.deleteTree(dir)
-                !dir.exists()
-            } catch (_: Exception) {
-                false
-            }
-        } else {
-            false
-        }
+        return dir.exists() && moveAway(context, dir)
+    }
+
+    /** Renamed first, so that a driver folder is whole or gone, also when the app dies while it deletes. */
+    private fun moveAway(context: Context, dir: File): Boolean {
+        val trash = File(ContentManager.staging(context.filesDir), "del_${System.nanoTime()}")
+        trash.parentFile?.mkdirs()
+        val moved = dir.renameTo(trash)
+        if (moved) try { ContentManager.deleteTree(trash) } catch (_: Exception) {} // the next start deletes the rest
+        return moved
     }
 
     fun getSelectedDriverId(context: Context): String {
@@ -343,13 +371,7 @@ object DriverManager {
     }
 
     fun getSelectedDriver(context: Context, drivers: List<Driver>): Driver {
-        val match = find(context, drivers, getSelectedDriverId(context))
-        if (match != null) {
-            return match
-        }
-        // Fall back to bundled
-        val bundled = drivers.firstOrNull { it.bundled } ?: bundledDriver(context)
-        setSelectedDriverId(context, bundled.id)
-        return bundled
+        // For screens and logs only. A game start uses chosen() and says when the chosen driver is missing.
+        return chosen(context, drivers, "") ?: drivers.firstOrNull { it.bundled } ?: bundledDriver(context)
     }
 }

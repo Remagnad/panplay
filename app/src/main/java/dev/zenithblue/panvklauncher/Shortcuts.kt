@@ -3,6 +3,7 @@ package dev.zenithblue.panvklauncher
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
+import androidx.annotation.StringRes
 import androidx.compose.runtime.mutableStateOf
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -20,19 +21,28 @@ data class Shortcut(
     val name: String,
     val exe: String,
     val args: String = "",
-    val env: Map<String, String> = emptyMap(),
+    val env: Map<String, String> = emptyMap(), // DXVK_HUD here overrides the global DXVK HUD setting (DxvkHud)
     val arch: String = "auto", // auto | i386 | x86_64 | arm64ec | arm64
     val resolution: String = "", // "" = launcher default, else e.g. 1280x720
     val driver: String = "", // "" = launcher default, else Driver.id
-    val containerId: String = "", // "" = use the globally selected container
     val fex: String = "", // "" = FexPresets.DEFAULT, else a FexPresets mode
-    val fpsLimit: Int = 0, // 0 = off, else 1..1000 (DXVK_FRAME_RATE / VKD3D_FRAME_RATE)
+    val fpsLimit: Int = 0, // 0 = off, else 1..1000 (FramePacer)
+    val frameGen: Int = 0, // 0 = off, else 2..4 pictures for each real frame (FrameGen)
+    val frameGenQuality: Int = 0, // 0 = what suits the GPU, else 1..3
     val audio: String = "", // "" = launcher default, else GameAudio.PULSE | ALSA | OFF
+    val renderApi: String = RenderApi.AUTO, // RenderApi.AUTO | DXVK | VKD3D | WINED3D | OPENGL | VULKAN | CNC
+    val present: String = "", // "" = global present path, else DisplayServer.PRESENT_DEFAULT | PRESENT_EGL
+    val gpu: String = "", // "" = the global setting, else the GPU that the game is told: ShownGpu.cardOptions
+    val gpuMemory: String = "", // "" = the global setting, else its memory: ShownGpu.memoryOptions
+    val lastApi: String = "", // API the last run actually used (RenderApi.used), shown on the page Graphics of the game
+    val components: Map<String, String> = emptyMap(), // component type -> version or ComponentChoice.OWN; absent = the global choice
+    val needsMesa: Int = 0, // built-in tests only, never stored: first Mesa version whose driver can pass
     val icon: String = "auto",
     val created: Long = System.currentTimeMillis(),
     val lastPlayed: Long = 0,
-    /** null follows the global MangoHud setting; true/false overrides it for this game. */
-    val mangoHudEnabled: Boolean? = null
+    val playSec: Long = 0, // seconds of all runs since PanPlay 1.4.0, which was the first to count them
+    val store: String = "", // "" = made by the user, else the store that installed the game (StoreInstall)
+    val storeId: String = ""
 )
 
 /** Per-launch overrides threaded into ContainerManager.env() / runExe(). */
@@ -42,23 +52,36 @@ data class LaunchOptions(
     val driverId: String = "",
     val fexMode: String = "",
     val fpsLimit: Int = 0,
+    val frameGen: Int = 0,
+    val frameGenQuality: Int = 0,
     val audio: String = "",
-    val mangoHudEnabled: Boolean? = null
-)
+    val renderApi: String = RenderApi.AUTO,
+    val present: String = "",
+    val gpu: String = "",
+    val gpuMemory: String = "",
+    val gameId: String = "", // shortcut id: per-game MangoHud settings
+    val components: Map<String, String> = emptyMap(), // see Shortcut.components
+    val signIn: Boolean = true, // false: start a game of Epic without its sign-in, or one of Steam without Steam
+    val game: String = "" // the program of the game when another one starts it, see SteamStart: its settings are for this one
+) {
+    /** The FPS limit at the start, 0 = off: also for a game with a DXVK_FRAME_RATE of its own, whose user limits it that way. */
+    val startLimit get() = fpsLimit.takeIf { it in 1..1000 && "DXVK_FRAME_RATE" !in env } ?: 0
+}
 
-/** FEX emulation presets, applied as FEX_* env on the Wine process (FEX also reads them in libwow64fex.dll). */
+/** FEX emulation presets, applied as FEX_* env on the Wine process (FEX also reads them in libwow64fex.dll). The names are stored in the
+ * files of the games: never change them. What the user sees is [Box64Presets.label]. */
 object FexPresets {
     const val DEFAULT = "Intermediate"
     val modes = listOf("Stability", "Compatibility", "Intermediate", "Performance", "Extreme", "Denuvo")
     fun resolve(m: String) = if (m in modes) m else DEFAULT
 
     fun hint(m: String) = when (resolve(m)) {
-        "Stability" -> "Full TSO, no multiblock. Slowest, safest."
-        "Compatibility" -> "Full TSO with multiblock."
-        "Intermediate" -> "Default. Partial TSO; good for most games."
-        "Performance" -> "TSO off. Fast; multithreaded games can crash."
-        "Extreme" -> "TSO off plus fast timing. Best for old single-threaded games; multithreaded games can crash."
-        else -> "Extreme plus full SMC checks and hidden hypervisor bit. For DRM titles; slower."
+        "Stability" -> Lang.s(R.string.preset_stability_about)
+        "Compatibility" -> Lang.s(R.string.preset_compatibility_about)
+        "Intermediate" -> Lang.s(R.string.preset_intermediate_about)
+        "Performance" -> Lang.s(R.string.preset_performance_about)
+        "Extreme" -> Lang.s(R.string.preset_extreme_about)
+        else -> Lang.s(R.string.preset_denuvo_about)
     }
 
     // TSO, VECTORTSO, MEMCPYSETTSO, HALFBARRIERTSO, X87REDUCEDPRECISION, MULTIBLOCK
@@ -92,11 +115,25 @@ object Box64Presets {
     fun modeFor(s: Shortcut) = s.fex.ifEmpty { EXE_DEFAULT[java.io.File(s.exe).name.lowercase()] ?: "" }
     /** Mode shown/saved for a shortcut's [Shortcut.fex] value. */
     fun resolve(m: String) = if (isBox(m)) m else FexPresets.resolve(m)
+    /** One of [modes] or of [FexPresets.modes] for the user. */
+    fun label(m: String) = when (m) {
+        "Stability" -> Lang.s(R.string.preset_stability)
+        "Compatibility" -> Lang.s(R.string.preset_compatibility)
+        "Intermediate" -> Lang.s(R.string.preset_intermediate)
+        "Performance" -> Lang.s(R.string.preset_performance)
+        "Extreme" -> Lang.s(R.string.preset_extreme)
+        "Box64 Default" -> Lang.s(R.string.preset_box64_default)
+        "Box64 Stability" -> Lang.s(R.string.preset_box64_stability)
+        "Box64 Performance" -> Lang.s(R.string.preset_box64_performance)
+        else -> m // "Denuvo" is a name
+    }
+    /** "emulator" of a performance report, for the user. */
+    fun emulatorText(stored: String) = if (stored.startsWith("FEX ")) "FEX " + label(stored.removePrefix("FEX ")) else label(stored)
 
     fun hint(m: String) = when (m) {
-        "Box64 Stability" -> "Strong memory model, no big blocks, safe flags. Slowest, safest."
-        "Box64 Performance" -> "Big blocks, fast NaN/rounding, relaxed flags. Fast; may crash or glitch."
-        else -> "Box64 defaults. Good starting point; 32-bit games only."
+        "Box64 Stability" -> Lang.s(R.string.preset_box64_stability_about)
+        "Box64 Performance" -> Lang.s(R.string.preset_box64_performance_about)
+        else -> Lang.s(R.string.preset_box64_default_about)
     }
 
     fun env(m: String): Map<String, String> = when (m) {
@@ -114,6 +151,9 @@ object Box64Presets {
     }
 }
 
+/** The launcher is exported, so every app can send it extras. Those that run a program or change a setting are for adb and count only in debuggable builds. */
+internal fun isDebuggable(ctx: Context) = ctx.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+
 /** Intent extra consumed by MainActivity (debug builds only): shortcut id or name. */
 const val EXTRA_LAUNCH_SHORTCUT = "dev.zenithblue.panvklauncher.LAUNCH_SHORTCUT"
 
@@ -123,39 +163,51 @@ object ShortcutRequests {
 
     fun fromIntent(ctx: Context, intent: android.content.Intent?) {
         val v = intent?.getStringExtra(EXTRA_LAUNCH_SHORTCUT) ?: return
-        // Exported activity: only honour the extra in debuggable builds.
-        if ((ctx.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0) return
+        if (!isDebuggable(ctx)) return
         pending.value = v
     }
 }
 
 object ShortcutStore {
     private fun dir(ctx: Context) = File(ctx.filesDir, "shortcuts").apply { mkdirs() }
-    fun iconFile(ctx: Context, s: Shortcut): File? =
-        if (s.icon == "auto" || s.icon == "none") null else File(dir(ctx), s.icon).takeIf { it.isFile }
+    fun iconFile(ctx: Context, s: Shortcut): File? = iconName(s)?.let { File(dir(ctx), it) }?.takeIf { it.isFile }
+
+    /** The icon of the program, or null if it has none, or if the program is Steam that only starts the game: that icon is Steam's. */
+    internal fun iconName(s: Shortcut): String? = s.icon.takeIf { it != "auto" && it != "none" && !SteamGames.throughSteam(s) }
 
     fun newId() = "g" + UUID.randomUUID().toString().replace("-", "").take(8)
 
-    private fun toJson(s: Shortcut) = JSONObject().apply {
+    /** Writes [s] into [into], the stored file: fields that this app version does not know stay as they are. */
+    fun toJson(s: Shortcut, into: JSONObject = JSONObject()) = into.apply {
         put("id", s.id); put("name", s.name); put("exe", s.exe); put("args", s.args)
         put("env", JSONObject(s.env)); put("arch", s.arch); put("resolution", s.resolution)
-        put("driver", s.driver); put("containerId", s.containerId); put("fex", s.fex); put("fpsLimit", s.fpsLimit); put("audio", s.audio); put("icon", s.icon); put("created", s.created)
-        put("lastPlayed", s.lastPlayed)
-        s.mangoHudEnabled?.let { put("mangoHudEnabled", it) }
+        put("driver", s.driver); put("fex", s.fex); put("fpsLimit", s.fpsLimit); put("frameGen", s.frameGen); put("frameGenQuality", s.frameGenQuality); put("audio", s.audio); put("renderApi", s.renderApi); put("present", s.present);put("lastApi", s.lastApi); put("icon", s.icon); put("created", s.created)
+        put("lastPlayed", s.lastPlayed); put("playSec", s.playSec); put("hudV", 1)
+        put("gpu", s.gpu); put("gpuMemory", s.gpuMemory)
+        if (s.components.isEmpty()) remove("components") else put("components", JSONObject(s.components))
+        if (s.store.isEmpty()) { remove("store"); remove("storeId") } else { put("store", s.store); put("storeId", s.storeId) }
     }
 
-    private fun fromJson(j: JSONObject): Shortcut {
-        val e = j.optJSONObject("env")
-        val env = mutableMapOf<String, String>()
-        e?.keys()?.forEach { env[it] = e.optString(it) }
+    private fun strings(o: JSONObject?): MutableMap<String, String> =
+        mutableMapOf<String, String>().apply { o?.keys()?.forEach { put(it, o.optString(it)) } }
+
+    fun fromJson(j: JSONObject): Shortcut {
+        val env = strings(j.optJSONObject("env"))
+        // Before hudV 1 every game was saved with DXVK_HUD=full (ignored at launch): drop it so the global HUD setting applies.
+        if (!j.has("hudV") && env["DXVK_HUD"] == "full") env.remove("DXVK_HUD")
         return Shortcut(
             id = j.getString("id"), name = j.optString("name", j.getString("id")),
             exe = j.getString("exe"), args = j.optString("args", ""), env = env,
             arch = j.optString("arch", "auto"), resolution = j.optString("resolution", ""),
-            driver = j.optString("driver", ""), containerId = j.optString("containerId", ""), fex = j.optString("fex", ""), fpsLimit = j.optInt("fpsLimit", 0).takeIf { it in 1..1000 } ?: 0,
-            audio = j.optString("audio", "").takeIf { a -> GameAudio.drivers.any { it.first == a } } ?: "", icon = j.optString("icon", "auto"),
-            created = j.optLong("created", 0), lastPlayed = j.optLong("lastPlayed", 0),
-            mangoHudEnabled = if (j.has("mangoHudEnabled") && !j.isNull("mangoHudEnabled")) j.optBoolean("mangoHudEnabled") else null
+            driver = j.optString("driver", ""), fex = j.optString("fex", ""), fpsLimit = j.optInt("fpsLimit", 0).takeIf { it in 1..1000 } ?: 0,
+            frameGen = j.optInt("frameGen", 0).takeIf { it in 2..4 } ?: 0,
+            frameGenQuality = j.optInt("frameGenQuality", 0).takeIf { it in 1..3 } ?: 0,
+            audio = j.optString("audio", "").takeIf { a -> GameAudio.drivers.any { it.first == a } } ?: "", renderApi = RenderApi.norm(j.optString("renderApi", RenderApi.AUTO)), present = j.optString("present", ""), lastApi = j.optString("lastApi", ""),
+            gpu = ShownGpu.norm(ShownGpu.cardOptions, j.optString("gpu", "")), gpuMemory = ShownGpu.norm(ShownGpu.memoryOptions, j.optString("gpuMemory", "")),
+            components = strings(j.optJSONObject("components")).filterValues { it.isNotEmpty() },
+            icon = j.optString("icon", "auto"),
+            created = j.optLong("created", 0), lastPlayed = j.optLong("lastPlayed", 0), playSec = j.optLong("playSec", 0),
+            store = j.optString("store", ""), storeId = j.optString("storeId", "")
         )
     }
 
@@ -173,9 +225,11 @@ object ShortcutStore {
     }
 
     fun save(ctx: Context, s: Shortcut) {
+        if (BuiltinTests.isBuiltin(s)) return BuiltinTests.saveChoices(ctx, s)
         val f = File(dir(ctx), "${s.id}.json")
         val tmp = File(dir(ctx), "${s.id}.json.tmp")
-        tmp.writeText(toJson(s).toString(2))
+        val old = try { JSONObject(f.readText()) } catch (_: Exception) { JSONObject() }
+        tmp.writeText(toJson(s, old).toString(2))
         tmp.renameTo(f)
     }
 
@@ -183,7 +237,13 @@ object ShortcutStore {
         File(dir(ctx), "${s.id}.json").delete()
         File(dir(ctx), "${s.id}.png").delete()
         ControllerConfig.file(ctx, s.id).delete()
+        TouchLayouts.assign(ctx, s.id, "")
     }
+
+    /** The name goes into a file, so it is put in without the marks that [Lang] adds in Arabic. Without the store: the copy belongs to the user, so uninstalling the game does not delete it. */
+    internal fun copyOf(s: Shortcut, id: String, icon: String) = s.copy(
+        id = id, name = Lang.s(R.string.game_copy_name).replace("%1\$s", s.name), icon = icon, created = System.currentTimeMillis(), lastPlayed = 0, playSec = 0, store = "", storeId = ""
+    )
 
     fun duplicate(ctx: Context, s: Shortcut): Shortcut {
         val id = newId()
@@ -194,7 +254,9 @@ object ShortcutStore {
             icon = dst.name
         }
         ControllerConfig.file(ctx, s.id).takeIf { it.isFile }?.copyTo(ControllerConfig.file(ctx, id), overwrite = true)
-        val copy = s.copy(id = id, name = s.name + " (copy)", icon = icon, created = System.currentTimeMillis(), lastPlayed = 0)
+        TouchLayouts.assign(ctx, id, TouchLayouts.assignment(ctx, s.id))
+        File(dir(ctx), "${s.id}.json").takeIf { it.isFile }?.copyTo(File(dir(ctx), "$id.json")) // save() keeps the unknown fields
+        val copy = copyOf(s, id, icon)
         save(ctx, copy)
         return copy
     }
@@ -202,7 +264,7 @@ object ShortcutStore {
     /** Fill in arch / icon for shortcuts created without them (CLI). Returns updated shortcut. */
     fun ensureMeta(ctx: Context, s: Shortcut): Shortcut {
         var n = s
-        val exe = resolveExe(ctx, s.exe, s.containerId)
+        val exe = resolveExe(ctx, s.exe, s.components)
         if (n.arch == "auto") PeInfo.arch(exe)?.let { n = n.copy(arch = it) }
         if (n.icon == "auto") {
             val png = PeInfo.iconPng(exe)
@@ -215,18 +277,12 @@ object ShortcutStore {
         return n
     }
 
-    /** exe may be an Android path or a Wine path under the container C: drive. */
-    /** Container used by this shortcut; stale ids (a deleted profile) safely fall back to the active profile. */
-    fun containerForLaunch(ctx: Context, s: Shortcut): String =
-        s.containerId.takeIf { id -> id.isNotBlank() && ContainerRegistry.list(ctx).any { it.id == id } }
-            ?: ContainerRegistry.activeId(ctx)
-
-    fun resolveExe(ctx: Context, exe: String, containerId: String? = null): String {
+    /** exe may be an Android path or a path on C:. Then the prefix of the Proton that [game] chooses comes first, and the original one second. */
+    fun resolveExe(ctx: Context, exe: String, game: Map<String, String> = emptyMap()): String {
         val m = Regex("^([A-Za-z]):[\\\\/](.*)$").matchEntire(exe)
-        val base = if (containerId.isNullOrBlank()) ContainerRegistry.activeDir(ctx)
-            else try { ContainerRegistry.directory(ctx, containerId) } catch (_: IllegalArgumentException) { ContainerRegistry.activeDir(ctx) }
         val p = if (m == null || !m.groupValues[1].equals("c", true)) exe
-        else File(base, ".wine/drive_c/" + m.groupValues[2].replace('\\', '/')).path
+        else ContainerManager.prefixesOf(ctx, game).map { File(it, ".wine/drive_c/" + m.groupValues[2].replace('\\', '/')) }
+            .let { l -> (l.firstOrNull { it.exists() } ?: l.last()).path }
         return findExeIn(p) ?: p
     }
 
@@ -257,8 +313,8 @@ object ShortcutStore {
     }
 
     fun launchOptions(ctx: Context, s: Shortcut) = LaunchOptions(
-        args = splitArgs(s.args), env = s.env, driverId = s.driver, fexMode = Box64Presets.modeFor(s), fpsLimit = s.fpsLimit,
-        audio = s.audio, mangoHudEnabled = s.mangoHudEnabled
+        args = splitArgs(s.args), env = s.env, driverId = s.driver, fexMode = Box64Presets.modeFor(s), fpsLimit = s.fpsLimit, frameGen = s.frameGen, frameGenQuality = s.frameGenQuality,
+        audio = s.audio, renderApi = RenderApi.norm(s.renderApi), present = s.present, gpu = s.gpu, gpuMemory = s.gpuMemory, gameId = s.id, components = s.components
     )
 
     /** Whitespace split honouring "double quotes". */
@@ -272,20 +328,6 @@ object ShortcutStore {
         .filterKeys { it.isNotEmpty() }
 
     fun envText(env: Map<String, String>) = env.entries.joinToString("\n") { "${it.key}=${it.value}" }
-
-    /* Per-game env the bundled Wine needs; prefilled when the exe is picked (user can edit it).
-     * Fallout 4 (Galaxy64/steam_api64) on Proton 11.0-2-arm64ec: GetAdaptersAddresses deadlocks in
-     * nsiproxy and OpenSCManagerW from x86_64 code crashes in rpcrt4. Without services.exe both fail
-     * fast. Shortcut WINEDLLOVERRIDES replaces the launcher default, so it repeats the DXVK overrides.
-     * See worklogs/driver-remaining/fo4-hang-before-driver.md. */
-    private val KNOWN_ENV = mapOf(
-        "fallout4.exe" to mapOf(
-            "WINEDLLOVERRIDES" to "mscoree,mshtml=d;d3d8,d3d9,d3d10core,d3d11,dxgi=n,b;services.exe=d"
-        )
-    )
-
-    fun withKnownEnv(exe: String, env: Map<String, String>): Map<String, String> =
-        env + (KNOWN_ENV[exe.substringAfterLast('/').substringAfterLast('\\').lowercase()] ?: emptyMap())
 }
 
 /** Minimal PE reader: machine type and first icon (PNG or DIB entry) from the resource section. */
@@ -327,6 +369,11 @@ object PeInfo {
             }
         }
     } catch (_: Throwable) { null }
+
+    /** Names of the sections (empty when unreadable). */
+    fun sections(path: String): List<String> = try {
+        RandomAccessFile(path, "r").use { f -> Pe(f).run { List(nSec) { String(bytes(secOff + it * 40L, 8)).trimEnd('\u0000') } } }
+    } catch (_: Throwable) { emptyList() }
 
     /** Lower-case DLL names the PE statically imports (empty when unreadable). */
     fun imports(path: String): Set<String> = try {
@@ -453,14 +500,133 @@ object PeInfo {
     }
 }
 
+/**
+ * One built-in test: a folder in the folder of its DirectX version [dx], with one variant per CPU type. [api] is part of the shortcut ids, which the
+ * game loop and the saved choices use, and [label] of the names in the session logs: do not change them.
+ */
+class BuiltinTest(
+    /** [label] is the name of the shortcut: in session folders, reports and for finding it. The same in every language. */
+    val api: String, val dx: Int, val label: String, val exe: String, val arg: String,
+    /** One sentence for the folder. */
+    @param:StringRes val about: Int,
+    /** First Mesa version whose PanVK has what the test needs (feature levels 12_0 and 12_1), 0 = any. */
+    val needsMesa: Int = 0
+) {
+    /** Name on the screen, where the folder around it already says the version. */
+    val title get() = label.removePrefix("D3D$dx · ").removeSuffix(" · D3D$dx")
+}
+
 /** Own test programs (built from tests/dxcube.c) shipped in assets/builtin; read-only shortcuts, never stored in files/shortcuts. */
 object BuiltinTests {
     private val ARCHES = listOf(Triple("i686", "i386", "x86"), Triple("x86_64", "x86_64", "x64"), Triple("arm64ec", "arm64ec", "ARM64EC"))
-    // (api, label, exe prefix, argument)
-    private val APIS = listOf(
-        listOf("d3d8", "D3D8", "dxcube8", ""), listOf("d3d9", "D3D9", "dxcube", "d3d9"),
-        listOf("d3d10", "D3D10", "dxcube", "d3d10"), listOf("d3d11", "D3D11", "dxcube", "d3d11")
+    // To add a test, add one entry here and put <exe>-<i686|x86_64|arm64ec>.exe in assets/builtin. A variant without its exe is
+    // left out, and so is a test without any variant. The folders show the tests in this order. The shortcut name is the label with " · <arch>" appended.
+    // D3D12 (vkd3d-proton, 64-bit only, so no i686 exe): the Microsoft D3D12 Multithreading sample (SquidRoom
+    // scene; SquidRoom.bin and the two .cso files sit next to the exe) and vkd3d-proton's gears demo. Sources,
+    // patches and build scripts: tests/dx12. Both print "DX12: Present frame=", "DX12: fps=", "DX12: PASS|FAIL".
+    // Feature levels (tests/dfl, own code): D3D12 11_0-12_2 and D3D11 10_0-11_1, every level by default
+    // (D3DFL_LEVEL picks one); they print "D3DFL: feature ...", "D3DFL: level ...", "D3DFL: PASS|FAIL|UNSUPPORTED|DONE".
+    val TESTS = listOf(
+        BuiltinTest("d3d8", 8, "Cube · D3D8", "dxcube8", "", R.string.test_d3d8_about),
+        BuiltinTest("d3d8scene", 8, "D3D8 · 3D scene", "d3d8scene", "", R.string.test_d3d8scene_about),
+        BuiltinTest("d3d9", 9, "Cube · D3D9", "dxcube", "d3d9", R.string.test_d3d9_about),
+        BuiltinTest("d3d9scene", 9, "D3D9 · 3D scene", "d3d9scene", "", R.string.test_d3d9scene_about),
+        BuiltinTest("d3d10", 10, "Cube · D3D10", "dxcube", "d3d10", R.string.test_d3d10_about),
+        BuiltinTest("d3d10scene", 10, "D3D10 · 3D scene", "d3d10scene", "", R.string.test_d3d10scene_about),
+        BuiltinTest("d3d11", 11, "Cube · D3D11", "dxcube", "d3d11", R.string.test_d3d11_about),
+        BuiltinTest("d3d11scene", 11, "D3D11 · 3D scene", "d3d11scene", "", R.string.test_d3d11scene_about),
+        BuiltinTest("d3d11fl", 11, "D3D11 · Feature levels", "d3d11fl", "", R.string.test_d3d11fl_about),
+        BuiltinTest("d3d12", 12, "D3D12 · SquidRoom", "d3d12-multithreading", "", R.string.test_d3d12_about),
+        BuiltinTest("d3d12gears", 12, "D3D12 · Gears", "vkd3d-gears", "", R.string.test_d3d12gears_about),
+        BuiltinTest("d3d12fl", 12, "D3D12 · Feature levels", "d3d12fl", "", R.string.test_d3d12fl_about),
+        BuiltinTest("d3d12tiled", 12, "D3D12 · Reserved resources (12_0)", "d3d12-reserved-resources", "", R.string.test_d3d12tiled_about, 27),
+        BuiltinTest("vkd3dtiled", 12, "D3D12 · Tiled tests (12_0)", "vkd3d-tests", "tiled", R.string.test_vkd3dtiled_about, 27),
+        BuiltinTest("fl12_0", 12, "D3D12 · 3D island, tiled (12_0)", "fl12-3d", "12_0", R.string.test_fl12_0_about, 27),
+        // Its exe is a download, see BindlessTest.shortcut.
+        BuiltinTest(BINDLESS, 12, BindlessTest.NAME, "", "", R.string.test_bindless_about, 27),
+        BuiltinTest("vkd3drov", 12, "D3D12 · ROV tests (12_1)", "vkd3d-tests", "rov", R.string.test_vkd3drov_about, 27),
+        BuiltinTest("vkd3dcons", 12, "D3D12 · Conservative raster tests (12_1)", "vkd3d-tests", "conservative", R.string.test_vkd3dcons_about, 27),
+        BuiltinTest("fl12_1", 12, "D3D12 · 3D glass and voxels (12_1)", "fl12-3d", "12_1", R.string.test_fl12_1_about, 27),
+        BuiltinTest("fl12_2", 12, "D3D12 · 3D Ultimate test (12_2)", "fl12-3d", "12_2", R.string.test_fl12_2_about)
     )
+    const val BINDLESS = "bindless"
+
+    /** The table entry of a built-in shortcut. */
+    fun test(s: Shortcut) = TESTS.first { it.api == s.id.split('-')[1] }
+
+    /** One folder per test, with its variants from [all]. Bindless is there without a variant too: its folder has the download. */
+    fun folders(all: List<Shortcut>): List<Pair<BuiltinTest, List<Shortcut>>> =
+        TESTS.map { t -> t to all.filter { test(it) === t } }.filter { (t, variants) -> variants.isNotEmpty() || t.api == BINDLESS }
+
+    /** The same folders by DirectX version. */
+    fun versions(all: List<Shortcut>) = folders(all).groupBy { it.first.dx }
+
+    /** Name of a variant inside its folder. */
+    fun variantName(s: Shortcut) = when (s.arch) { "i386" -> Lang.s(R.string.test_32bit); "x86_64" -> Lang.s(R.string.test_64bit); else -> "ARM64EC" }
+
+    private val RESULT = Regex("^\\w+: (?:PASS|FAIL) .*", RegexOption.MULTILINE)
+
+    /**
+     * "43 passed, 1 failed, 2 known, 3 not offered" from the last result line in the log of a test with several checks:
+     * "<WORD>: PASS|FAIL ... pass=43 fail=1 known=2 not_offered=3 ...". A test that hangs or loses the device prints only
+     * "<WORD>: FAIL ... reason=hang during=...": "Failed: hang during=...". Null without such a line.
+     */
+    fun checks(log: String): String? {
+        val line = RESULT.findAll(log).lastOrNull()?.value ?: return null
+        fun n(key: String) = Regex(" $key=(\\d+)").find(line)?.groupValues?.get(1)?.toIntOrNull()
+        val pass = n("pass"); val fail = n("fail"); val known = n("known") ?: 0; val missing = n("not_offered") ?: 0
+        if (pass == null || fail == null) return line.substringAfter(" reason=", "").ifEmpty { null }?.let { "Failed: $it" }
+        return listOfNotNull(
+            "$pass passed", "$fail failed".takeIf { fail > 0 },
+            "$known known".takeIf { known > 0 },
+            "$missing not offered".takeIf { missing > 0 }
+        ).joinToString()
+    }
+
+    /** Exit reason of a test that ran to its end and exits with 1 because of failed checks. Null when [checks] has no such number. */
+    fun finished(checks: String?): String? = Regex("(\\d+) failed").find(checks ?: "")?.groupValues?.get(1)
+        ?.let { "Finished, $it ${if (it == "1") "check" else "checks"} failed" }
+
+    private val CHECKS = Regex("\\d+ passed(?:, \\d+ (?:failed|known|not offered))*")
+    private val CHECK = Regex("(\\d+) (passed|failed|known|not offered)")
+    /** [checks] for the user. They are stored in English, like the exit reason. */
+    fun checksText(checks: String): String =
+        if (checks.startsWith("Failed: ")) Lang.s(R.string.test_broke_off, checks.removePrefix("Failed: "))
+        else if (!CHECKS.matches(checks)) checks
+        else Lang.list(CHECK.findAll(checks).toList().map { c ->
+            val n = c.groupValues[1].toInt()
+            Lang.q(when (c.groupValues[2]) { "passed" -> R.plurals.test_passed; "failed" -> R.plurals.test_failed; "known" -> R.plurals.test_known; else -> R.plurals.test_not_offered }, n, n)
+        })
+
+    private const val LOST = " + driver failure: VK_ERROR_DEVICE_LOST seen in logs"
+    private val FINISHED = Regex("Finished, (\\d+) checks? failed")
+    private val KILLED = Regex("Crash: Wine killed by (.+) \\(exit (\\d+)\\)")
+    private val ABNORMAL = Regex("Abnormal exit \\(code (-?\\d+)\\)")
+    /** "reason" of a session.json for the user. One that is not known here is shown as it is. */
+    fun reasonText(reason: String): String {
+        val r = reason.removeSuffix(LOST)
+        fun of(form: Regex) = form.matchEntire(r)?.groupValues
+        val end = when (r) {
+            "No Wine run recorded" -> Lang.s(R.string.end_no_run)
+            "Launch failed before Wine started" -> Lang.s(R.string.end_launch_failed)
+            "User exit (overlay EXIT or Stop)" -> Lang.s(R.string.end_by_user)
+            "Game exited normally (exit 0)" -> Lang.s(R.string.end_normal)
+            "Run aborted (no exit code)" -> Lang.s(R.string.end_aborted)
+            else -> of(FINISHED)?.let { (_, n) -> Lang.q(R.plurals.end_checks_failed, n.toInt(), n.toInt()) }
+                ?: of(KILLED)?.let { (_, signal, code) -> Lang.s(R.string.end_killed, signal, code) }
+                ?: of(ABNORMAL)?.let { (_, code) -> Lang.s(R.string.end_abnormal, code) }
+                ?: if (r.startsWith("Crash: ")) Lang.s(R.string.end_crash, r.removePrefix("Crash: ")) else r
+        }
+        return if (r != reason) Lang.s(R.string.end_driver_failure, end) else end
+    }
+
+    /** The result of a stored session. The exit reason stays unless the checks explain it: these tests exit with 1 when a check failed. */
+    fun result(session: JSONObject): String {
+        val checks = session.optString("checks"); val reason = session.optString("reason")
+        val exit = if (session.isNull("exit")) -1 else session.optInt("exit", -1)
+        val explained = !session.optBoolean("deviceLost") && (exit == 0 || exit == 1 && checks.contains("failed", ignoreCase = true))
+        return if (checks.isEmpty()) reasonText(reason) else if (explained) checksText(checks) else Lang.s(R.string.test_result_and_end, checksText(checks), reasonText(reason))
+    }
 
     fun isBuiltin(s: Shortcut) = s.id.startsWith("builtin-")
     private fun dir(ctx: Context) = File(ctx.filesDir, "games/builtin")
@@ -479,13 +645,41 @@ object BuiltinTests {
         } catch (_: Exception) {}
     }
 
-    fun list(ctx: Context): List<Shortcut> = APIS.flatMap { (api, label, exe, arg) ->
+    fun list(ctx: Context): List<Shortcut> =
+        (inDir(dir(ctx)) + listOfNotNull(BindlessTest.shortcut(ctx))).map { withChoices(ctx, it) }
+
+    /** Every variant whose exe is in [dir]. */
+    fun inDir(dir: File): List<Shortcut> = TESTS.flatMap { t ->
         ARCHES.mapNotNull { (file, arch, short) ->
-            val f = File(dir(ctx), "$exe-$file.exe")
+            val f = File(dir, "${t.exe}-$file.exe")
             if (!f.isFile) null else Shortcut(
-                id = "builtin-$api-$file", name = "Cube · $label · $short", exe = f.path, args = arg,
+                id = "builtin-${t.api}-$file", name = "${t.label} · $short", exe = f.path, args = t.arg,
                 arch = arch, icon = "res:ic_directx_cube", created = 0
             )
         }
+    }
+
+    private fun choices(ctx: Context) = ctx.getSharedPreferences("builtin_choices", Context.MODE_PRIVATE)
+
+    /** Only the driver and the component versions of a built-in test are kept. */
+    fun saveChoices(ctx: Context, s: Shortcut) {
+        val e = choices(ctx).edit()
+        if (s.driver.isEmpty() && s.components.isEmpty()) e.remove(s.id)
+        else e.putString(s.id, JSONObject().put("driver", s.driver).put("components", JSONObject(s.components)).toString())
+        e.apply()
+    }
+
+    private fun withChoices(ctx: Context, s: Shortcut): Shortcut {
+        val saved = try { choices(ctx).getString(s.id, null)?.let { ShortcutStore.fromJson(JSONObject(it).put("id", s.id).put("exe", s.exe)) } } catch (_: Exception) { null }
+        return s.copy(driver = saved?.driver ?: "", components = saved?.components ?: emptyMap(),
+            needsMesa = test(s).needsMesa)
+    }
+
+    /** Text when [driver] is too old for the built-in test [s], else null. */
+    fun driverWarning(s: Shortcut, driver: Driver): Words? {
+        val mesa = Regex("(\\d+)\\.\\d+").find(driver.driverVersion.ifEmpty { driver.version }) ?: return null
+        // Below 20 it is not a Mesa version but a package's own number.
+        return if (mesa.groupValues[1].toInt() !in 20 until s.needsMesa) null
+        else Words(R.string.test_driver_old, s.needsMesa, mesa.value)
     }
 }

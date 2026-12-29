@@ -1,35 +1,30 @@
 package com.winlator.widget;
 
 import android.content.Context;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.view.InputDevice;
 import android.view.MotionEvent;
-import android.view.PointerIcon;
-import android.view.ViewParent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.BaseInputConnection;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
 import android.widget.FrameLayout;
 
-import com.winlator.core.XLog;
 import com.winlator.math.Mathf;
 import com.winlator.math.XForm;
 import com.winlator.renderer.ViewTransformation;
 import com.winlator.winhandler.MouseEventFlags;
 import com.winlator.winhandler.WinHandler;
-import com.winlator.xserver.Cursor;
-import com.winlator.xserver.Pixmap;
 import com.winlator.xserver.Pointer;
-import com.winlator.xserver.Window;
 import com.winlator.xserver.XServer;
 
-import dev.zenithblue.panvklauncher.R;
+import dev.zenithblue.panvklauncher.ControllerInput;
 
 public class TouchpadView extends View {
-    private static final byte MAX_FINGERS = 4;
+    private static final byte MAX_FINGERS = 10; // panvk-launcher: ids of fingers here can be high while others hold touch controls
     private static final short MAX_TWO_FINGERS_SCROLL_DISTANCE = 350;
     public static final byte MAX_TAP_TRAVEL_DISTANCE = 10;
     public static final short MAX_TAP_MILLISECONDS = 200;
@@ -45,17 +40,9 @@ public class TouchpadView extends View {
     private float scrollAccumY = 0;
     private boolean scrolling = false;
     private final XServer xServer;
-    private final PointerIcon hiddenPointerIcon;
-    private PointerIcon rootPointerIcon;
-    private Cursor cachedNativeCursor;
-    private PointerIcon cachedNativePointerIcon;
-    private boolean nativeCursorCacheReady;
-    private boolean nativeMouseCursorActive;
-    // The gamepad overlay is a sibling above this view and needs the same native cursor.
-    private View pointerIconTarget;
     private Runnable fourFingersTapCallback;
     private final float[] xform = XForm.getInstance();
-    // Absolute mode keeps the cursor under the finger; trackpad mode moves it by finger deltas.
+    // Absolute keeps the cursor under a single finger; trackpad moves it by deltas.
     private boolean absoluteTouchMode = true;
     private int xformOuterWidth = -1;
     private int xformOuterHeight = -1;
@@ -64,10 +51,6 @@ public class TouchpadView extends View {
     public TouchpadView(Context context, XServer xServer) {
         super(context);
         this.xServer = xServer;
-        hiddenPointerIcon = PointerIcon.getSystemIcon(context, PointerIcon.TYPE_NULL);
-        setPointerIcon(hiddenPointerIcon);
-        absoluteTouchMode = "absolute".equals(context.getSharedPreferences("touch_input", Context.MODE_PRIVATE)
-            .getString("mode", "absolute"));
         setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setBackground(createTransparentBg());
         setClickable(true);
@@ -76,14 +59,27 @@ public class TouchpadView extends View {
         updateXform(context.getResources().getDisplayMetrics().widthPixels, context.getResources().getDisplayMetrics().heightPixels, xServer.screenInfo.width, xServer.screenInfo.height);
     }
 
+    // panvk: the on-screen keyboard sends plain key events (TYPE_NULL: no suggestions, nothing learned) and does not cover the game.
+    @Override
+    public InputConnection onCreateInputConnection(EditorInfo info) {
+        info.inputType = EditorInfo.TYPE_NULL;
+        info.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
+        return new BaseInputConnection(this, false);
+    }
+
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         updateXform(w, h, xServer.screenInfo.width, xServer.screenInfo.height);
     }
 
+    /** panvk-launcher: after GLRenderer.setFullscreen(). */
+    public void updateXform() {
+        if (getWidth() > 0) updateXform(getWidth(), getHeight(), xServer.screenInfo.width, xServer.screenInfo.height);
+    }
+
     private void updateXform(int outerWidth, int outerHeight, int innerWidth, int innerHeight) {
-        if (outerWidth <= 0 || outerHeight <= 0) return;
+        if (outerWidth <= 0 || outerHeight <= 0 || innerWidth <= 0 || innerHeight <= 0) return;
 
         ViewTransformation viewTransformation = new ViewTransformation();
         viewTransformation.update(outerWidth, outerHeight, innerWidth, innerHeight);
@@ -93,10 +89,7 @@ public class TouchpadView extends View {
         xformOuterHeight = outerHeight;
     }
 
-    /**
-     * The renderer can switch fitted/fullscreen mode without resizing this overlay.
-     * Keep touch and mouse coordinates on the exact same transform as the GL surface.
-     */
+    /** Recompute the transform if Android resized the surface or fullscreen mode changed. */
     private void refreshXform() {
         int width = getWidth();
         int height = getHeight();
@@ -106,9 +99,32 @@ public class TouchpadView extends View {
             height = metrics.heightPixels;
         }
         boolean fullscreen = xServer.getRenderer().isFullscreen();
-        if (width != xformOuterWidth || height != xformOuterHeight || fullscreen != xformFullscreen) {
+        if (width > 0 && height > 0 &&
+            (width != xformOuterWidth || height != xformOuterHeight || fullscreen != xformFullscreen)) {
             updateXform(width, height, xServer.screenInfo.width, xServer.screenInfo.height);
         }
+    }
+
+    /** Changes the touchscreen behavior immediately; the preference is persisted by the activity. */
+    public void setTouchMode(String mode) {
+        absoluteTouchMode = !"trackpad".equals(mode);
+    }
+
+    public boolean isAbsoluteTouchMode() {
+        return absoluteTouchMode;
+    }
+
+    private boolean isPointerCaptured() {
+        return xServer.isRelativeMouseMovement() ||
+            android.os.SystemClock.uptimeMillis() - xServer.lastWarpMs < 300;
+    }
+
+    private void movePointerToTouch(Finger finger) {
+        int maxX = Math.max(0, xServer.screenInfo.width - 1);
+        int maxY = Math.max(0, xServer.screenInfo.height - 1);
+        int x = Math.max(0, Math.min(maxX, finger.x));
+        int y = Math.max(0, Math.min(maxY, finger.y));
+        xServer.injectPointerMove(x, y);
     }
 
     private class Finger {
@@ -158,11 +174,9 @@ public class TouchpadView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        refreshXform();
         int actionIndex = event.getActionIndex();
         int pointerId = event.getPointerId(actionIndex);
         int actionMasked = event.getActionMasked();
-        if (pointerId >= MAX_FINGERS) return true;
 
         switch (actionMasked) {
             case MotionEvent.ACTION_DOWN:
@@ -171,31 +185,19 @@ public class TouchpadView extends View {
                     // panvk: not every mouse source sends ACTION_BUTTON_PRESS (adb `input mouse`, some injectors);
                     // press here too. Pointer.setButton ignores the duplicate when BUTTON_PRESS follows.
                     injectMouseMove(event.getX(), event.getY());
-                    useNativeMouseCursor();
                     int bs = event.getButtonState();
                     xServer.injectPointerButtonPress((bs & MotionEvent.BUTTON_SECONDARY) != 0 ? Pointer.Button.BUTTON_RIGHT : Pointer.Button.BUTTON_LEFT);
                     return true;
                 }
-                scrollAccumY = 0;
-                scrolling = false;
-                fingers[pointerId] = new Finger(event.getX(actionIndex), event.getY(actionIndex));
-                numFingers++;
-                Finger finger = fingers[pointerId];
-                if (absoluteTouchMode && numFingers == 1 && !isPointerCaptured()) movePointerToTouch(finger);
+                fingerDown(pointerId, event.getX(actionIndex), event.getY(actionIndex));
                 break;
             case MotionEvent.ACTION_MOVE:
-                if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
-                    injectMouseMove(event.getX(), event.getY());
-                    useNativeMouseCursor();
-                }
+                if (event.isFromSource(InputDevice.SOURCE_MOUSE)) injectMouseMove(event.getX(), event.getY());
                 else {
                     for (byte i = 0; i < MAX_FINGERS; i++) {
                         if (fingers[i] != null) {
                             int pointerIndex = event.findPointerIndex(i);
-                            if (pointerIndex >= 0) {
-                                fingers[i].update(event.getX(pointerIndex), event.getY(pointerIndex));
-                                handleFingerMove(fingers[i]);
-                            }
+                            if (pointerIndex >= 0) fingerMove(i, event.getX(pointerIndex), event.getY(pointerIndex));
                             else {
                                 handleFingerUp(fingers[i]);
                                 fingers[i] = null;
@@ -212,21 +214,62 @@ public class TouchpadView extends View {
                     xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_RIGHT);
                     return true;
                 }
-                if (fingers[pointerId] != null) {
-                    fingers[pointerId].update(event.getX(actionIndex), event.getY(actionIndex));
-                    if (absoluteTouchMode && numFingers == 1 && !isPointerCaptured()) movePointerToTouch(fingers[pointerId]);
-                    handleFingerUp(fingers[pointerId]);
-                    fingers[pointerId] = null;
-                    numFingers--;
-                }
+                fingerUp(pointerId, event.getX(actionIndex), event.getY(actionIndex));
                 break;
             case MotionEvent.ACTION_CANCEL:
-                for (byte i = 0; i < MAX_FINGERS; i++) fingers[i] = null;
-                numFingers = 0;
+                if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
+                    releaseButton(Pointer.Button.BUTTON_LEFT);
+                    releaseButton(Pointer.Button.BUTTON_RIGHT);
+                    return true;
+                }
+                cancelFingers();
                 break;
         }
 
         return true;
+    }
+
+    // panvk-launcher: finger handling split out of onTouchEvent, so the touch controls on top can pass on the fingers that
+    // miss them (Android sends every finger of a gesture to one view).
+    public void fingerDown(int id, float x, float y) {
+        if (id >= MAX_FINGERS) return;
+        refreshXform();
+        scrollAccumY = 0;
+        scrolling = false;
+        if (fingers[id] == null) numFingers++;
+        fingers[id] = new Finger(x, y);
+        if (absoluteTouchMode && numFingers == 1 && !isPointerCaptured()) movePointerToTouch(fingers[id]);
+    }
+
+    public void fingerMove(int id, float x, float y) {
+        if (id >= MAX_FINGERS || fingers[id] == null) return;
+        refreshXform();
+        fingers[id].update(x, y);
+        handleFingerMove(fingers[id]);
+    }
+
+    public void fingerUp(int id, float x, float y) {
+        if (id >= MAX_FINGERS || fingers[id] == null) return;
+        refreshXform();
+        fingers[id].update(x, y);
+        if (absoluteTouchMode && numFingers == 1 && !isPointerCaptured()) movePointerToTouch(fingers[id]);
+        handleFingerUp(fingers[id]);
+        fingers[id] = null;
+        numFingers--;
+    }
+
+    // A touch control or pad may have pressed the same button meanwhile; it releases it itself.
+    private void releaseButton(Pointer.Button button) {
+        if (!ControllerInput.INSTANCE.holds(button)) xServer.injectPointerButtonRelease(button);
+    }
+
+    /** Forgets all fingers and releases the mouse buttons they hold. */
+    public void cancelFingers() {
+        for (byte i = 0; i < MAX_FINGERS; i++) fingers[i] = null;
+        numFingers = 0;
+        if (fingerPointerButtonLeft != null) releaseButton(Pointer.Button.BUTTON_LEFT);
+        if (fingerPointerButtonRight != null) releaseButton(Pointer.Button.BUTTON_RIGHT);
+        fingerPointerButtonLeft = fingerPointerButtonRight = null;
     }
 
     private void handleFingerUp(Finger finger1) {
@@ -240,7 +283,7 @@ public class TouchpadView extends View {
                 break;
             case 4:
                 if (fourFingersTapCallback != null) {
-                    for (byte i = 0; i < 4; i++) {
+                    for (byte i = 0; i < MAX_FINGERS; i++) {
                         if (fingers[i] != null && !fingers[i].isTap()) return;
                     }
                     fourFingersTapCallback.run();
@@ -284,8 +327,6 @@ public class TouchpadView extends View {
 
         if (!scrolling && numFingers <= 2 && !skipPointerMove) {
             if (absoluteTouchMode && numFingers == 1 && !isPointerCaptured()) {
-                // Touchscreen semantics: keep the cursor under the finger, not at a
-                // trackpad-relative offset from wherever the pointer happened to start.
                 movePointerToTouch(finger1);
             }
             else {
@@ -296,22 +337,9 @@ public class TouchpadView extends View {
                     WinHandler winHandler = xServer.getWinHandler();
                     winHandler.mouseEvent(MouseEventFlags.MOVE, dx, dy, 0);
                 }
-                else xServer.injectPointerMoveDelta(dx, dy);
+                else if (dx != 0 || dy != 0) xServer.injectPointerMoveDelta(dx, dy); // panvk-launcher: no empty motion events
             }
         }
-    }
-
-    // A recent client WarpPointer means the game is holding/recentering the cursor (mouse-look).
-    // Outside that mode, touchscreen coordinates are absolute rather than trackpad-relative.
-    private boolean isPointerCaptured() {
-        return xServer.isRelativeMouseMovement() ||
-            android.os.SystemClock.uptimeMillis() - xServer.lastWarpMs < 300;
-    }
-
-    private void movePointerToTouch(Finger finger) {
-        int x = Mathf.clamp(finger.x, 0, xServer.screenInfo.width - 1);
-        int y = Mathf.clamp(finger.y, 0, xServer.screenInfo.height - 1);
-        xServer.injectPointerMove(x, y);
     }
 
     private Finger findSecondFinger(Finger finger) {
@@ -338,7 +366,7 @@ public class TouchpadView extends View {
     private void releasePointerButtonLeft(final Finger finger) {
         if (pointerButtonLeftEnabled && finger == fingerPointerButtonLeft && xServer.pointer.isButtonPressed(Pointer.Button.BUTTON_LEFT)) {
             postDelayed(() -> {
-                xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_LEFT);
+                releaseButton(Pointer.Button.BUTTON_LEFT);
                 fingerPointerButtonLeft = null;
             }, 30);
         }
@@ -347,19 +375,10 @@ public class TouchpadView extends View {
     private void releasePointerButtonRight(final Finger finger) {
         if (pointerButtonRightEnabled && finger == fingerPointerButtonRight && xServer.pointer.isButtonPressed(Pointer.Button.BUTTON_RIGHT)) {
             postDelayed(() -> {
-                xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_RIGHT);
+                releaseButton(Pointer.Button.BUTTON_RIGHT);
                 fingerPointerButtonRight = null;
             }, 30);
         }
-    }
-
-    /** Changes the touchscreen behavior live; the caller persists the global preference. */
-    public void setTouchMode(String mode) {
-        absoluteTouchMode = "absolute".equals(mode);
-    }
-
-    public boolean isAbsoluteTouchMode() {
-        return absoluteTouchMode;
     }
 
     public void setSensitivity(float sensitivity) {
@@ -392,6 +411,7 @@ public class TouchpadView extends View {
     private float lastMouseX = Float.NaN, lastMouseY = Float.NaN;
 
     private void injectMouseMove(float ex, float ey) {
+        refreshXform();
         float[] p = XForm.transformPoint(xform, ex, ey);
         boolean held = android.os.SystemClock.uptimeMillis() - xServer.lastWarpMs < 300;
         if (held && !Float.isNaN(lastMouseX)) {
@@ -413,7 +433,6 @@ public class TouchpadView extends View {
             int actionButton = event.getActionButton();
             switch (event.getAction()) {
                 case MotionEvent.ACTION_BUTTON_PRESS:
-                    useNativeMouseCursor();
                     if (actionButton == MotionEvent.BUTTON_PRIMARY) {
                         xServer.injectPointerButtonPress(Pointer.Button.BUTTON_LEFT);
                     }
@@ -423,7 +442,6 @@ public class TouchpadView extends View {
                     handled = true;
                     break;
                 case MotionEvent.ACTION_BUTTON_RELEASE:
-                    useNativeMouseCursor();
                     if (actionButton == MotionEvent.BUTTON_PRIMARY) {
                         xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_LEFT);
                     }
@@ -434,11 +452,9 @@ public class TouchpadView extends View {
                     break;
                 case MotionEvent.ACTION_HOVER_MOVE:
                     injectMouseMove(event.getX(), event.getY());
-                    useNativeMouseCursor();
                     handled = true;
                     break;
                 case MotionEvent.ACTION_SCROLL:
-                    useNativeMouseCursor();
                     float scrollY = event.getAxisValue(MotionEvent.AXIS_VSCROLL);
                     if (scrollY <= -1.0f) {
                         xServer.injectPointerButtonPress(Pointer.Button.BUTTON_SCROLL_DOWN);
@@ -470,104 +486,6 @@ public class TouchpadView extends View {
         result[0] = x - lastX;
         result[1] = y - lastY;
         return result;
-    }
-
-
-    /** Hide Android's stock arrow at startup; the GL cursor remains available for touch input. */
-    public void initializePointerIcon() {
-        applyPointerIcon(hiddenPointerIcon);
-    }
-
-    /** A finger gesture switches back to the software cursor used by absolute/trackpad touch. */
-    public void useTouchCursor() {
-        if (!nativeMouseCursorActive) return;
-        nativeMouseCursorActive = false;
-        nativeCursorCacheReady = false;
-        cachedNativeCursor = null;
-        cachedNativePointerIcon = null;
-        applyPointerIcon(hiddenPointerIcon);
-        if (xServer.getRenderer() != null) xServer.getRenderer().setCursorVisible(true);
-    }
-
-    /** Called for physical mouse movement and X11 cursor-shape changes. */
-    public void refreshNativePointerIcon() {
-        if (!nativeMouseCursorActive) return;
-
-        Window pointWindow = xServer.inputDeviceManager.getPointWindow();
-        Cursor cursor = pointWindow != null ? pointWindow.attributes.getCursor() : null;
-        if (nativeCursorCacheReady && cachedNativeCursor == cursor) return;
-
-        PointerIcon icon = hiddenPointerIcon;
-        if (cursor == null) {
-            icon = getRootPointerIcon();
-        }
-        else if (cursor.isVisible()) {
-            try {
-                Bitmap bitmap;
-                synchronized (cursor.cursorImage.renderLock) {
-                    bitmap = new Pixmap(cursor.cursorImage).toBitmap(null);
-                }
-                float hotSpotX = Math.max(0, Math.min(cursor.hotSpotX, bitmap.getWidth() - 1));
-                float hotSpotY = Math.max(0, Math.min(cursor.hotSpotY, bitmap.getHeight() - 1));
-                icon = PointerIcon.create(bitmap, hotSpotX, hotSpotY);
-            }
-            catch (Exception e) {
-                XLog.log("native cursor conversion failed: " + e.getClass().getSimpleName());
-                icon = getRootPointerIcon();
-            }
-        }
-
-        cachedNativeCursor = cursor;
-        cachedNativePointerIcon = icon;
-        nativeCursorCacheReady = true;
-        applyPointerIcon(icon);
-        if (xServer.getRenderer() != null) xServer.getRenderer().setCursorVisible(false);
-    }
-
-    private void useNativeMouseCursor() {
-        nativeMouseCursorActive = true;
-        refreshNativePointerIcon();
-    }
-
-    private PointerIcon getRootPointerIcon() {
-        if (rootPointerIcon == null) {
-            try {
-                BitmapFactory.Options options = new BitmapFactory.Options();
-                options.inScaled = false;
-                Bitmap bitmap = BitmapFactory.decodeResource(getResources(), R.drawable.cursor, options);
-                rootPointerIcon = bitmap != null
-                    ? PointerIcon.create(bitmap, 0.0f, 0.0f)
-                    : hiddenPointerIcon;
-            }
-            catch (Exception e) {
-                rootPointerIcon = hiddenPointerIcon;
-            }
-        }
-        return rootPointerIcon;
-    }
-
-    /**
-     * Apply the pointer to this view, its ancestors, and the gamepad overlay sibling.
-     * Android hit-tests the topmost sibling for mouse hover, so updating only this
-     * touchpad would allow the system arrow to reappear over the controls.
-     */
-    public void setPointerIconTarget(View target) {
-        pointerIconTarget = target;
-        if (target != null) {
-            PointerIcon icon = nativeMouseCursorActive && cachedNativePointerIcon != null
-                ? cachedNativePointerIcon : hiddenPointerIcon;
-            target.setPointerIcon(icon);
-        }
-    }
-
-    private void applyPointerIcon(PointerIcon icon) {
-        View current = this;
-        while (current != null) {
-            current.setPointerIcon(icon);
-            ViewParent parent = current.getParent();
-            current = parent instanceof View ? (View)parent : null;
-        }
-        if (pointerIconTarget != null) pointerIconTarget.setPointerIcon(icon);
     }
 
     private StateListDrawable createTransparentBg() {

@@ -285,7 +285,6 @@ public abstract class WindowRequests {
         }
     }
 
-
     public static void warpPointer(XClient client, XInputStream inputStream, XOutputStream outputStream) throws IOException, XRequestError {
         if (client.xServer.isRelativeMouseMovement()) {
             client.skipRequest();
@@ -311,26 +310,15 @@ public abstract class WindowRequests {
         }
 
         client.xServer.lastWarpMs = android.os.SystemClock.uptimeMillis();
-
-        // Do not write X/Y independently: Pointer.setPosition notifies the X server listeners.
-        // Without that notification, pointWindow and the cursor selected by GLRenderer stay stale
-        // after games warp the pointer (common for hover-sensitive UI and mouse-look handling).
-        int newX;
-        int newY;
         if (dstWindow == null) {
-            newX = client.xServer.pointer.getX() + dstX;
-            newY = client.xServer.pointer.getY() + dstY;
+            client.xServer.pointer.setPosition(
+                client.xServer.pointer.getX() + dstX,
+                client.xServer.pointer.getY() + dstY
+            );
         }
         else {
             short[] localPoint = dstWindow.localPointToRoot(dstX, dstY);
-            newX = localPoint[0];
-            newY = localPoint[1];
-        }
-
-        if (newX != client.xServer.pointer.getX() || newY != client.xServer.pointer.getY()) {
-            // A client warp is not physical/raw mouse motion, so this intentionally does not
-            // call XInput2Extension.sendRawMotion().
-            client.xServer.pointer.setPosition(newX, newY);
+            client.xServer.pointer.setPosition(localPoint[0], localPoint[1]);
         }
     }
 

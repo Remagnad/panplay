@@ -2,6 +2,7 @@ package dev.zenithblue.panvklauncher
 
 import android.content.Context
 import android.net.Uri
+import androidx.annotation.StringRes
 import com.github.luben.zstd.ZstdInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -14,7 +15,6 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
-import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -25,7 +25,9 @@ data class InstalledContent(
     val type: String,
     val versionName: String,
     val description: String,
-    val dir: File
+    val dir: File,
+    /** Set for a version from the download page. */
+    val source: ContentSource? = null
 )
 
 data class CatalogEntry(
@@ -34,13 +36,18 @@ data class CatalogEntry(
     val url: String,
     val sha256: String?,
     /** Human label of the component kind, e.g. "Wine (Proton)". */
-    val title: String = type,
+    @param:StringRes val titleId: Int,
     /** profile.json versionName the entry installs as; used to detect "already installed" from files. */
     val versionName: String = "",
-    val note: String = "",
+    @param:StringRes val noteId: Int,
     /** APK asset holding this exact archive (bundled builds, see app/bundled-components.json). */
-    val asset: String? = null
-)
+    val asset: String? = null,
+    /** Bytes of [asset] on the storage when it is unpacked, in blocks of 4 KiB, links not counted. FirstStartTest compares them with the archives. */
+    val unpacked: Long = 0
+) {
+    val title get() = Lang.s(titleId)
+    val note get() = Lang.s(noteId)
+}
 
 enum class ComponentStatus { NotInstalled, Installed, UpdateAvailable, Incomplete }
 
@@ -60,61 +67,67 @@ object ContentManager {
             name = "imagefs_bionic rootfs (GameNative-hosted, licence unclear)",
             url = "https://downloads.gamenative.app/imagefs_bionic.txz",
             sha256 = "368db62bfc58b72c97e5169bda9aa64d4246f07964c447e27c79a065e7e9c48b",
-            title = "Rootfs",
+            titleId = R.string.component_rootfs,
             versionName = "bionic",
-            note = "Android bionic userland for Wine",
-            asset = "components/imagefs_bionic.txz"
+            noteId = R.string.component_rootfs_about,
+            asset = "components/imagefs_bionic.txz",
+            unpacked = 901_230_592
         ),
         CatalogEntry(
             type = "Proton",
-            name = "proton-11.0-3-arm64ec (GameNative bionic)",
-            url = "https://github.com/GameNative/proton-wine/releases/download/proton-11.0-3-20261127/proton-11.0-3-arm64ec.wcp",
-            sha256 = "a4551b7451e93cb6394f29e7e6a9bd453ddf35840156d93908bb7ee3416e6041",
-            title = "Wine (Proton)",
-            versionName = "11.0-3-arm64ec",
-            note = "Proton 11.0-3 ARM64EC; Android drive-root and networking fixes",
-            asset = "components/proton-11.0-3-arm64ec.wcp"
+            name = "proton-11.0-2-arm64ec (GameNative bionic)",
+            url = "https://github.com/GameNative/proton-wine/releases/download/proton-11.0-2-20260928/proton-11.0-2-arm64ec.wcp",
+            sha256 = "fffa467241bdae3eacd6ceb7e8096bb7793d617ce53a198dae8bc63a3453f595",
+            titleId = R.string.component_proton,
+            versionName = "11.0-2-arm64ec",
+            noteId = R.string.component_proton_about,
+            asset = "components/proton-11.0-2-arm64ec.wcp",
+            unpacked = 808_316_928
         ),
         // FEX and DXVK are built from upstream source (scripts/build-*.sh) and only ship inside the APK.
         CatalogEntry(
             type = "FEXCore",
-            name = "FEX-2609.1 ARM64EC + WOW64 (built from FEX-Emu source)",
+            name = "FEX-2611.1 ARM64EC + WOW64 (built from FEX-Emu source)",
             url = "",
             sha256 = null,
-            title = "FEX",
-            versionName = "2609.1",
-            note = "x86/x86_64 emulation",
-            asset = "components/fexcore-2609.1.wcp"
+            titleId = R.string.component_fex,
+            versionName = "2611.1",
+            noteId = R.string.component_fex_about,
+            asset = "components/fexcore-2611.1.wcp",
+            unpacked = 10_600_448
         ),
         CatalogEntry(
             type = "DXVK",
             name = "DXVK v3.1.1 + clear fix, ARM64EC + i686 (built from doitsujin/dxvk source)",
             url = "",
             sha256 = null,
-            title = "DXVK",
-            versionName = "3.1.1-4-arm64ec",
-            note = "Direct3D 8/9/10/11 to Vulkan",
-            asset = "components/dxvk-3.1.1-4-arm64ec.wcp"
+            titleId = R.string.component_dxvk,
+            versionName = "3.1.1-5-arm64ec",
+            noteId = R.string.direct3d_dxvk_about,
+            asset = "components/dxvk-3.1.1-5-arm64ec.wcp",
+            unpacked = 47_337_472
         ),
         CatalogEntry(
             type = "VKD3D",
-            name = "vkd3d-proton 3.0.1-452-g22307558, ARM64EC + i686 (built from HansKristian-Work/vkd3d-proton source)",
+            name = "vkd3d-proton 3.0.1-452-g22307558 + readback fix, ARM64EC + i686 (built from HansKristian-Work/vkd3d-proton source)",
             url = "",
             sha256 = null,
-            title = "vkd3d-proton",
-            versionName = "3.0.1-452-g22307558",
-            note = "Direct3D 12 to Vulkan (commit 22307558)",
-            asset = "components/vkd3d-3.0.1-452-g22307558.wcp"
+            titleId = R.string.component_vkd3d,
+            versionName = "3.0.1-452-2-g22307558",
+            noteId = R.string.component_vkd3d_about,
+            asset = "components/vkd3d-3.0.1-452-2-g22307558.wcp",
+            unpacked = 13_811_712
         ),
         CatalogEntry(
             type = "Box64",
-            name = "Box64 v0.4.5 wowbox64.dll, ARM64 PE (built from ptitSeb/box64 source)",
+            name = "Box64 v0.4.5-2 wowbox64.dll, ARM64 PE (built from ptitSeb/box64 source)",
             url = "",
             sha256 = null,
-            title = "WoW64 emulator (32-bit)",
-            versionName = "0.4.5-2f47bdf",
-            note = "Box64 (commit 2f47bdf), optional per-game alternative to FEX",
-            asset = "components/box64-0.4.5-2f47bdf.wcp"
+            titleId = R.string.component_box64,
+            versionName = "0.4.5-2-76a690c",
+            noteId = R.string.component_box64_about,
+            asset = "components/box64-0.4.5-2-76a690c.wcp",
+            unpacked = 4_726_784
         ),
         // Game audio (scripts/build-audio.sh); the driver is picked per game / on this page (GameAudio).
         CatalogEntry(
@@ -122,36 +135,68 @@ object ContentManager {
             name = "PulseAudio 17.0 + AAudio sink, aarch64 bionic (built from pulseaudio source)",
             url = "",
             sha256 = null,
-            title = "PulseAudio",
+            titleId = R.string.component_pulse,
             versionName = "17.0-2",
-            note = "Sound server for Wine's winepulse driver",
-            asset = "components/PulseAudio-17.0-2.wcp"
+            noteId = R.string.component_pulse_about,
+            asset = "components/PulseAudio-17.0-2.wcp",
+            unpacked = 2_408_448
         ),
         CatalogEntry(
             type = "ALSA",
             name = "alsa-lib 1.2.16.1 + PanPlay AAudio PCM plugin, aarch64 bionic (built from source)",
             url = "",
             sha256 = null,
-            title = "ALSA",
+            titleId = R.string.component_alsa,
             versionName = "1.2.16.1-2",
-            note = "Direct AAudio output for Wine's winealsa driver",
-            asset = "components/ALSA-1.2.16.1-2.wcp"
+            noteId = R.string.component_alsa_about,
+            asset = "components/ALSA-1.2.16.1-2.wcp",
+            unpacked = 794_624
         ),
+        // OpenGL for Wine (scripts/build-mesa-zink.sh): Mesa EGL + Zink on PanVK, used through winex11's EGL backend (RenderApi).
         CatalogEntry(
-            type = "MangoHud",
-            name = "MangoHud 0.8.4 Vulkan overlay layer, aarch64 bionic",
+            type = "Mesa-Zink",
+            name = "Mesa 26.2.4 EGL + Zink (OpenGL on Vulkan), aarch64 bionic (built from mesa-26.2.4.tar.xz)",
             url = "",
             sha256 = null,
-            title = "MangoHud",
+            titleId = R.string.component_zink,
+            versionName = "26.2.4-1",
+            noteId = R.string.component_zink_about,
+            asset = "components/Mesa-Zink-26.2.4-1.wcp",
+            unpacked = 19_701_760
+        ),
+        // Performance overlay (scripts/build-mangohud.sh); enabled and configured on the MangoHud page (MangoHudSettings).
+        CatalogEntry(
+            type = MangoHudSettings.TYPE,
+            name = "MangoHud v0.8.4 Vulkan overlay layer, aarch64 bionic (built from flightlessmango/MangoHud source)",
+            url = "",
+            sha256 = null,
+            titleId = R.string.component_mangohud,
             versionName = "0.8.4-1",
-            note = "FPS, frame time, CPU and memory overlay for Vulkan games",
-            asset = "components/MangoHud-0.8.4-1.wcp"
+            noteId = R.string.component_mangohud_about,
+            asset = "components/MangoHud-0.8.4-1.wcp",
+            unpacked = 5_001_216
         )
     )
 
     /** Asset path if this APK bundles [entry], else null (lite build or no asset). */
     fun bundledAsset(context: Context, entry: CatalogEntry): String? = entry.asset?.takeIf { a ->
         try { context.assets.openFd(a).close(); true } catch (_: IOException) { false }
+    }
+
+    /** Compressed bytes of the archive in this APK, 0 without one. */
+    fun bundledSize(context: Context, entry: CatalogEntry): Long = bundledAsset(context, entry)?.let { a -> context.assets.openFd(a).use { it.length } } ?: 0
+
+    /** Bundled components that are missing, broken or older than the ones in this APK. */
+    fun toUnpack(context: Context, installed: List<InstalledContent> = list(context)): List<ComponentState> =
+        CATALOG.map { stateFor(it, installed) }.filter { it.status != ComponentStatus.Installed && bundledAsset(context, it.entry) != null }
+
+    /** What unpacking [todo] still writes, and the first container after it if setup() will make one by itself. Not on the main thread. */
+    fun space(context: Context, todo: List<ComponentState> = toUnpack(context)): Space {
+        // What a killed app left is deleted first, or it would count as used.
+        staging(context.filesDir)
+        ContainerManager.clearHalfMade(context)
+        val container = if (ContainerManager.isSetup(context) || ContainerRescue.needsUser(context.filesDir)) 0 else ContainerRescue.SPACE
+        return Space(todo.sumOf { it.entry.unpacked } + container, context.filesDir.usableSpace)
     }
 
     /** Leading numeric part of a version ("11.0-2-arm64ec" -> [11,0,2]); empty if not numeric ("bionic"). */
@@ -176,10 +221,9 @@ object ContentManager {
         val base = when (c.type) {
             "Proton" -> File(c.dir, "bin/wine").exists() && File(c.dir, "bin/wineserver").exists()
             "imagefs" -> File(c.dir, "usr").isDirectory
-            "MangoHud" -> File(c.dir, "lib/libMangoHud.so").isFile
             else -> true
         }
-        if (!base) return false
+        if (!base || (c.type in ComponentPrefix.DLLS && ComponentPrefix.files(c.type, c.dir).isEmpty())) return false
         // Every file the profile maps (DXVK dlls, FEX dlls ...) must be present in the package.
         return try {
             val files = JSONObject(File(c.dir, "profile.json").readText()).optJSONArray("files")
@@ -193,32 +237,150 @@ object ContentManager {
     }
 
     fun stateFor(entry: CatalogEntry, installedAll: List<InstalledContent>): ComponentState {
-        val ofType = installedAll.filter { it.type == entry.type }
+        // Imported and downloaded versions are extra: PanPlay's own build is installed and updated next to them.
+        val ofType = installedAll.filter { it.type == entry.type && (it.type !in ComponentChoice.TYPES || ours(it)) }
         val usable = ofType.filter { isComplete(it) }
         // Exact catalog version if present, else the newest usable one.
         val best = usable.firstOrNull { it.versionName == entry.versionName }
             ?: usable.reduceOrNull { a, b -> if (isNewer(b.versionName, a.versionName)) b else a }
+        // Our build is the one in this APK, also when that is an older version. Not for Proton: its Windows files do not go back.
+        val followsApk = entry.type in ComponentChoice.TYPES && entry.type != "Proton"
         val status = when {
             ofType.isEmpty() -> ComponentStatus.NotInstalled
             best == null -> ComponentStatus.Incomplete
-            isNewer(entry.versionName, best.versionName) -> ComponentStatus.UpdateAvailable
+            best.versionName != entry.versionName && (followsApk || isNewer(entry.versionName, best.versionName)) -> ComponentStatus.UpdateAvailable
             else -> ComponentStatus.Installed
         }
         return ComponentState(entry, status, ofType, best?.versionName)
     }
 
-    /** Installed content of [type] (first complete one), or null. Used by launch card / settings. */
-    fun current(context: Context, type: String): InstalledContent? =
-        list(context).firstOrNull { it.type == type && isComplete(it) }
+    /**
+     * Every Proton that PanPlay has shipped, the current one included: version to the sha256 of its [PROTON_ID_FILES].
+     * The version alone is not enough, a user can import another build under the same name. var: tests use small files.
+     */
+    internal var SHIPPED_PROTON = mapOf(
+        "11.0-2-arm64ec" to setOf("0dc11843e4597195d284b7c0c08a896504207ea14e09f66e026f915cb396fb20",
+            "ad7b5129c9657a06e8367b66df8e672fe3431ac0893eb139a708b684329a382e"),
+        "11.0-3-arm64ec" to setOf("dd4e20ffb0290f31d8033a56174cf9c08e1f0bf2db5cabdc76e88e878d51665b",
+            "c0cf34b56764d7a69901e08c948024e9ab99be1c3c88aa6a5fef365d96f42cc4")
+    )
+    /** Each one that exists must match, so a damaged install of ours is still known. PanPlay changes neither (only wineboot.exe). */
+    private val PROTON_ID_FILES = listOf("bin/wineserver", "lib/wine/aarch64-unix/ntdll.so")
 
-    /** Highest complete installed version of a component type. */
-    fun latest(context: Context, type: String): InstalledContent? =
-        list(context).filter { it.type == type && isComplete(it) }
+    /** "PanPlay's own build" where a version is chosen; any other value is an exact version. */
+    const val PANPLAY = "panplay"
+
+    private val shaCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    internal fun sha256(f: File): String? = if (!f.isFile) null else try {
+        shaCache.getOrPut("${f.path}:${f.length()}:${f.lastModified()}") {
+            val md = MessageDigest.getInstance("SHA-256")
+            f.inputStream().use { i -> val b = ByteArray(1 shl 16); while (true) { val n = i.read(b); if (n < 0) break; md.update(b, 0, n) } }
+            md.digest().joinToString("") { "%02x".format(it) }
+        }
+    } catch (_: IOException) { "" } // there, but matches nothing
+
+    /**
+     * Files that tell a build of ours from another one with the same version, like [PROTON_ID_FILES].
+     * PanPlay never changes them after the install.
+     */
+    private val ID_FILES = mapOf(
+        "Proton" to PROTON_ID_FILES,
+        "FEXCore" to listOf("wine/aarch64-windows/libarm64ecfex.dll", "wine/aarch64-windows/libwow64fex.dll"),
+        "DXVK" to listOf("system32/d3d11.dll", "syswow64/d3d11.dll"),
+        "Box64" to listOf("system32/wowbox64.dll"),
+        "PulseAudio" to listOf("bin/pulseaudio"), "ALSA" to listOf("lib/libasound.so")
+    )
+
+    /**
+     * Every other version that PanPlay has shipped or is about to: version to the sha256 of its [ID_FILES]. Add the new one with
+     * each update; hashes are a must when others use the same version name (FEX "2611.1"). An empty set means by name only:
+     * names that only PanPlay uses, of builds that are gone, not final, or were made more than once. var: tests use small files.
+     */
+    internal var SHIPPED: Map<String, Map<String, Set<String>>> = mapOf(
+        "FEXCore" to mapOf("2609.1" to setOf("1a1aae6203f1349391170bc3d264c4f34a2938bead0ff354b7088ca4b641ccb9",
+            "58b4253a8600a0271c301893ee40b2cbdd7a2272fef83d04178b5740fda09027"),
+            "2611.1" to setOf("dab2c1444376e65392eb31fa7a03f00b98a739e898d53f9a8681819f67105806",
+                "921d47e01d408b4bc1911c3afe90b0a2c27baca63fe2858da431d9f8f14d6d1a")),
+        "DXVK" to listOf("3.1.1-1-arm64ec", "3.1.1-2-arm64ec", "3.1.1-3-arm64ec", "3.1.1-4-arm64ec").associateWith { emptySet<String>() } +
+            ("3.1.1-5-arm64ec" to setOf("db5925f4dd97cb65a6d5078e1a82568552dbd7daa6e42f5457b802da02acf137",
+                "66ff7541a6fd943a4ebb36d1fa4f038e3df11eb2c4b56071f2216ed901b93131")) +
+            ("3.2.1-1-arm64ec" to setOf("3fb90efb4c6866b30b90188f7051336d7608d52239518c715c7313ca2a4d2f49",
+                "1d683f1e4bac4a7780e46a5ec0a33dac31fa3308757e2e19c064454ee31fd745")),
+        "VKD3D" to mapOf("3.0.1-452-g22307558" to emptySet<String>(), "3.0.1-452-2-g22307558" to emptySet<String>()),
+        "Box64" to mapOf("0.4.5-2f47bdf" to setOf("6ed76e135b1cc403731e88961f65c42652d557bac2a170563e45a1493389d225"),
+            "0.4.5-2-76a690c" to setOf("ec9df3dfb27fda1ca70bf8e9475f368b79ca12a10c7b81308e9154a8add494b7")),
+        "PulseAudio" to mapOf("17.0-2" to setOf("26e5498bd4f3d4cb445709ebd6be4a2d79295ec9d8029ced5e98c484bde2949e")),
+        "ALSA" to mapOf("1.2.16.1-2" to setOf("6639590b9c3128796cb0a34ae57cf753dc1e300dff08437497af5a28582999be")),
+        RenderApi.MESA_TYPE to mapOf("26.2.4-1" to emptySet<String>()), MangoHudSettings.TYPE to mapOf("0.8.4-1" to emptySet<String>())
+    )
+
+    fun catalogVersion(type: String): String? = CATALOG.firstOrNull { it.type == type }?.versionName
+
+    /** PanPlay's own build, ours to replace. Any other version is the user's: only the user deletes it. */
+    fun ours(c: InstalledContent): Boolean {
+        if (c.source != null) return false
+        val versions = if (c.type == "Proton") SHIPPED_PROTON else SHIPPED[c.type] ?: return true
+        val known = versions[c.versionName] ?: return false
+        return known.isEmpty() ||
+            ID_FILES.getValue(c.type).mapNotNull { sha256(File(c.dir, it)) }.let { it.isNotEmpty() && known.containsAll(it) }
+    }
+
+    fun protonUse(c: InstalledContent): String = if (ours(c)) PANPLAY else c.versionName
+
+    /** The complete Proton for the choice [use], or null: for a start, which never takes another one instead. */
+    fun protonExact(use: String, installed: List<InstalledContent>): InstalledContent? =
+        protonFor(use, installed)?.takeIf { if (use == PANPLAY) ours(it) else it.versionName == use }
+
+    /** The complete Proton for the choice [use]. Without it our newest, and the user's newest when we have none. */
+    fun protonFor(use: String, installed: List<InstalledContent>): InstalledContent? {
+        val ok = installed.filter { it.type == "Proton" && isComplete(it) }
+        return ok.firstOrNull { it.versionName == use } ?: ok.filter { ours(it) }.ifEmpty { ok }
             .reduceOrNull { a, b -> if (isNewer(b.versionName, a.versionName)) b else a }
+    }
 
-    fun list(context: Context): List<InstalledContent> {
+    /**
+     * What an update to [new] replaces, except the Proton in the folder [stored], which the container still uses, and the
+     * versions [used] that a game or the global setting names.
+     */
+    fun superseded(installed: List<InstalledContent>, new: InstalledContent, stored: String, used: Set<String> = emptySet()): List<InstalledContent> =
+        installed.filter { it.type == new.type && it.dir != new.dir && ours(it) && it.dir.path != stored && it.versionName !in used }
+
+    /** Damaged folders an install may delete first. The user's own Proton stays; the Components page shows it as incomplete. */
+    fun broken(installed: List<InstalledContent>): List<InstalledContent> = installed.filter { ours(it) && !isComplete(it) }
+
+    internal var stagingClean = false
+
+    /**
+     * files/staging, for everything that is unpacked or deleted. The first call in a process deletes what a killed one left
+     * there: nobody can use the folder yet, because all users get it here.
+     */
+    @Synchronized fun staging(filesDir: File): File {
+        val dir = File(filesDir, "staging")
+        if (!stagingClean) {
+            stagingClean = true
+            try { deleteTree(dir) } catch (_: Exception) {}
+        }
+        return dir
+    }
+
+    /** The version of [type] that a start uses. [game]: the choices of the game, by default those of the running launch. */
+    fun current(
+        context: Context, type: String, game: Map<String, String> = ContainerManager.launchComponents,
+        installed: List<InstalledContent> = list(context)
+    ): InstalledContent? {
+        if (type in ComponentChoice.TYPES) return ComponentChoice.pick(type, game, ComponentChoice.global(context), installed).content
+        return installed.firstOrNull { it.type == type && isComplete(it) }
+    }
+
+    /** Other projects write Box64 for Wine as WOWBox64, Wowbox64 or WOWBOX64. */
+    fun typeName(raw: String): String = if (raw.equals("WOWBox64", ignoreCase = true)) "Box64" else raw
+
+    fun list(context: Context): List<InstalledContent> = list(context.filesDir)
+
+    fun list(filesDir: File): List<InstalledContent> {
         val list = mutableListOf<InstalledContent>()
-        val contentsDir = File(context.filesDir, "contents")
+        val contentsDir = File(filesDir, "contents")
         if (contentsDir.exists() && contentsDir.isDirectory) {
             val typeDirs = contentsDir.listFiles()?.filter { it.isDirectory } ?: emptyList()
             for (typeDir in typeDirs) {
@@ -228,7 +390,7 @@ object ContentManager {
                     if (!profileFile.isFile || profileFile.length() > 64 * 1024L) continue
                     try {
                         val json = JSONObject(profileFile.readText())
-                        val type = json.optString("type", typeDir.name)
+                        val type = typeName(json.optString("type", typeDir.name))
                         val versionName = json.optString("versionName", verDir.name)
                         val description = json.optString("description", "")
                         list.add(
@@ -236,7 +398,8 @@ object ContentManager {
                                 type = type,
                                 versionName = versionName,
                                 description = description,
-                                dir = verDir
+                                dir = verDir,
+                                source = ContentSource.read(verDir)
                             )
                         )
                     } catch (_: Exception) {
@@ -258,119 +421,39 @@ object ContentManager {
         }
     }
 
-    fun delete(context: Context, c: InstalledContent): Boolean {
-        val contentsDir = File(context.filesDir, "contents")
+    fun delete(context: Context, c: InstalledContent): Boolean = delete(context.filesDir, c)
+
+    /** False, and nothing changed, while a Windows program or a prefix update runs. */
+    fun delete(filesDir: File, c: InstalledContent): Boolean {
+        val contentsDir = File(filesDir, "contents")
         val contentsCanonical = contentsDir.canonicalPath
         val dirCanonical = c.dir.canonicalPath
         if (!dirCanonical.startsWith(contentsCanonical + File.separator)) {
             return false
         }
-        return try {
-            deleteTree(c.dir)
-            !c.dir.exists()
-        } catch (_: Exception) {
-            false
-        }
+        // Renamed first: a folder under contents/ is whole or gone, also when the app dies while it deletes.
+        val trash = File(staging(filesDir), "del_${System.nanoTime()}")
+        val moved = ContainerManager.whenIdle(filesDir) { trash.parentFile?.mkdirs(); c.dir.renameTo(trash) } ?: false
+        if (moved) try { deleteTree(trash) } catch (_: Exception) {} // the next start deletes the rest
+        return moved
     }
 
+    /**
+     * Downloads [url] and returns the file, which the caller deletes, and its SHA-256. Continues what an earlier failed
+     * try has loaded, see [HttpLoad].
+     */
     suspend fun download(
         context: Context,
         url: String,
         expectedSha256: String?,
+        onSize: (Long) -> Unit = {},
         onProgress: (Long) -> Unit = {}
     ): Result<Pair<File, String>> = withContext(Dispatchers.IO) {
-        var currentUrl = try {
-            URL(url)
-        } catch (e: Exception) {
-            return@withContext Result.failure(e)
-        }
-
-        if (currentUrl.protocol != "https") {
-            return@withContext Result.failure(IllegalArgumentException("Only https URLs are allowed: $url"))
-        }
-
-        val outputFile = File(context.cacheDir, "dl_${System.nanoTime()}.wcp")
-        var conn: HttpURLConnection? = null
-
+        val part = HttpLoad.fileFor(context.cacheDir, url)
         try {
-            var redirectCount = 0
-            while (redirectCount < 5) {
-                val c = currentUrl.openConnection() as HttpURLConnection
-                c.instanceFollowRedirects = true
-                c.connectTimeout = 15000
-                c.readTimeout = 30000
-                c.connect()
-
-                if (c.url.protocol != "https") {
-                    c.disconnect()
-                    throw SecurityException("Connection protocol is not https: ${c.url}")
-                }
-
-                val code = c.responseCode
-                if (code in 301..308 && code != 304 && code != 305 && code != 306) {
-                    val location = c.getHeaderField("Location")
-                    c.disconnect()
-                    if (location == null) {
-                        throw IOException("HTTP redirect $code without Location header")
-                    }
-                    val nextUrl = URL(currentUrl, location)
-                    if (nextUrl.protocol != "https") {
-                        throw SecurityException("Redirect to non-https URL: $nextUrl")
-                    }
-                    currentUrl = nextUrl
-                    redirectCount++
-                    continue
-                }
-                conn = c
-                break
-            }
-
-            val activeConn = conn ?: throw IOException("Failed to establish HTTP connection")
-            if (activeConn.url.protocol != "https") {
-                throw SecurityException("Active connection protocol is not https: ${activeConn.url}")
-            }
-            if (activeConn.responseCode !in 200..299) {
-                throw IOException("HTTP error ${activeConn.responseCode}: ${activeConn.responseMessage}")
-            }
-
-            val digest = MessageDigest.getInstance("SHA-256")
-            var totalBytes = 0L
-            val maxBytes = 2L * 1024L * 1024L * 1024L // 2 GiB
-
-            activeConn.inputStream.use { input ->
-                FileOutputStream(outputFile).use { fos ->
-                    val buffer = ByteArray(32768)
-                    var bytesRead: Int
-                    while (input.read(buffer).also { bytesRead = it } != -1) {
-                        if (bytesRead > 0) {
-                            totalBytes += bytesRead
-                            if (totalBytes > maxBytes) {
-                                throw SecurityException("Download size exceeded 2 GiB limit")
-                            }
-                            digest.update(buffer, 0, bytesRead)
-                            fos.write(buffer, 0, bytesRead)
-                            onProgress(totalBytes)
-                        }
-                    }
-                }
-            }
-
-            val hexSha256 = digest.digest().joinToString("") { "%02x".format(it) }
-            if (expectedSha256 != null && !hexSha256.equals(expectedSha256, ignoreCase = true)) {
-                outputFile.delete()
-                return@withContext Result.failure(
-                    SecurityException("SHA-256 mismatch! Expected: $expectedSha256, got: $hexSha256")
-                )
-            }
-
-            Result.success(Pair(outputFile, hexSha256))
+            Result.success(part to HttpLoad.load(URL(url), part, expectedSha256, onSize = onSize, onProgress = onProgress))
         } catch (t: Throwable) {
-            if (outputFile.exists()) {
-                outputFile.delete()
-            }
             Result.failure(t)
-        } finally {
-            conn?.disconnect()
         }
     }
 
@@ -411,14 +494,13 @@ object ContentManager {
     fun extractTar(archive: File, destDir: File, lenient: Boolean = false) =
         extractTar(FileInputStream(archive), destDir, lenient)
 
-    /** Extracts a tar.xz / tar.zst stream into [destDir]; closes [input]. */
-    fun extractTar(input: InputStream, destDir: File, lenient: Boolean = false) {
+    /** Extracts a tar.xz / tar.zst / tar.gz stream into [destDir]; closes [input]. [onEntry] may throw to stop. */
+    fun extractTar(
+        input: InputStream, destDir: File, lenient: Boolean = false,
+        maxBytes: Long = 3L * 1024L * 1024L * 1024L, onEntry: () -> Unit = {}
+    ) {
         val destCanonical = destDir.canonicalPath
         val destPrefix = destCanonical + File.separator
-        // Validate only links created by this extraction. destDir can be an existing Wine
-        // prefix whose app-managed drive links (for example dosdevices/z: -> /) are valid
-        // and must not be reclassified as archive-created traversal.
-        val createdSymlinks = mutableListOf<java.nio.file.Path>()
 
         val bis = BufferedInputStream(input)
         try {
@@ -447,17 +529,18 @@ object ContentManager {
             val decompressor: InputStream = when {
                 isZstd -> ZstdInputStream(bis)
                 isXz -> XZInputStream(bis, 256 * 1024)
+                magic[0] == 0x1F.toByte() && magic[1] == 0x8B.toByte() -> java.util.zip.GZIPInputStream(bis)
                 else -> throw IllegalArgumentException("Unsupported archive compression format: unknown magic bytes")
             }
 
             var entryCount = 0
             var totalBytes = 0L
-            val maxBytes = 3L * 1024L * 1024L * 1024L // 3 GiB
             val maxEntries = 50000
 
             TarArchiveInputStream(decompressor).use { tarIn ->
                 var entry = tarIn.nextTarEntry
                 while (entry != null) {
+                    onEntry()
                     entryCount++
                     if (entryCount > maxEntries) {
                         throw SecurityException("Archive contains too many entries (limit $maxEntries)")
@@ -482,28 +565,9 @@ object ContentManager {
                     }
 
                     val target = File(destDir, name)
-                    val destPath = destDir.toPath().toAbsolutePath().normalize()
-                    val targetPath = target.toPath().toAbsolutePath().normalize()
-                    // Validate the archive entry's own location lexically first. canonicalPath on a
-                    // symlink entry resolves its link target (e.g. Wine's dosdevices/d: -> /storage/...),
-                    // incorrectly treating a legitimate link as an entry path traversal.
-                    if (!targetPath.startsWith(destPath)) {
-                        throw SecurityException("Path traversal in archive entry: ${entry.name}")
-                    }
-                    // Parent directories must still resolve inside the extraction root. This prevents
-                    // an earlier symlink entry from redirecting later files outside the staging area.
-                    val parent = target.parentFile ?: destDir
-                    val parentCanonical = parent.canonicalPath
-                    if (parentCanonical != destCanonical && !parentCanonical.startsWith(destPrefix)) {
+                    val targetCanonical = target.canonicalPath
+                    if (!targetCanonical.startsWith(destPrefix)) {
                         throw SecurityException("Path traversal / symlink escape detected for entry: ${entry.name}")
-                    }
-                    // For regular files/directories, also reject an existing symlink at the entry path.
-                    // For a symlink entry itself, do not resolve its final target here.
-                    if (!entry.isSymbolicLink) {
-                        val targetCanonical = target.canonicalPath
-                        if (!targetCanonical.startsWith(destPrefix)) {
-                            throw SecurityException("Path traversal / symlink escape detected for entry: ${entry.name}")
-                        }
                     }
 
                     when {
@@ -514,10 +578,7 @@ object ContentManager {
                             }
                             if (linkName.startsWith("/") || File(linkName).isAbsolute) {
                                 if (lenient) {
-                                    // Absolute links from Wine/rootfs archives are intentionally not imported.
-                                    // Remove a stale link at this path from an earlier partial setup; the
-                                    // container setup recreates its small, controlled dosdevices mapping.
-                                    Files.deleteIfExists(target.toPath())
+                                    // (a) symlink entries whose target is absolute are SKIPPED (not created, not an error)
                                 } else {
                                     throw SecurityException("Absolute symlink target for ${entry.name}: $linkName")
                                 }
@@ -533,7 +594,6 @@ object ContentManager {
                                     Files.deleteIfExists(target.toPath())
                                 } catch (_: Exception) {}
                                 android.system.Os.symlink(linkName, target.path)
-                                createdSymlinks.add(target.toPath())
                             }
                         }
                         entry.isDirectory -> {
@@ -555,7 +615,7 @@ object ContentManager {
                                     if (count > 0) {
                                         totalBytes += count
                                         if (totalBytes > maxBytes) {
-                                            throw SecurityException("Archive extracted size exceeds 3 GiB limit")
+                                            throw SecurityException("Archive extracted size exceeds ${maxBytes shr 20} MiB limit")
                                         }
                                         fos.write(buffer, 0, count)
                                     }
@@ -577,24 +637,25 @@ object ContentManager {
             try { bis.close() } catch (_: Exception) {}
         }
 
-        // Post-pass: validate only symlinks created from this archive. Do not scan the whole
-        // destination: container setup may be retrying in an existing prefix with intentional
-        // app-managed drive links (notably .wine/dosdevices/z: -> /).
+        // Post-pass: walk destDir and ensure all symlinks resolve under destDir
         val dangling = mutableListOf<java.nio.file.Path>()
-        for (path in createdSymlinks) {
-            if (!Files.isSymbolicLink(path)) continue
-            val file = path.toFile()
-            val targetExists = Files.exists(path)
-            if (targetExists) {
-                val canon = file.canonicalPath
-                if (canon != destCanonical && !canon.startsWith(destPrefix)) {
-                    throw SecurityException("Symlink chain escapes stage: $path -> $canon")
-                }
-            } else {
-                if (lenient) {
-                    dangling.add(path)
-                } else {
-                    throw SecurityException("Dangling symlink: $path -> ${Files.readSymbolicLink(path)}")
+        Files.walk(destDir.toPath()).use { stream ->
+            stream.forEach { path ->
+                if (Files.isSymbolicLink(path)) {
+                    val file = path.toFile()
+                    val targetExists = Files.exists(path)
+                    if (targetExists) {
+                        val canon = file.canonicalPath
+                        if (canon != destCanonical && !canon.startsWith(destPrefix)) {
+                            throw SecurityException("Symlink chain escapes stage: $path -> $canon")
+                        }
+                    } else {
+                        if (lenient) {
+                            dangling.add(path)
+                        } else {
+                            throw SecurityException("Dangling symlink: $path -> ${Files.readSymbolicLink(path)}")
+                        }
+                    }
                 }
             }
         }
@@ -640,7 +701,7 @@ object ContentManager {
         rootfs: Boolean,
         open: () -> InputStream
     ): Result<InstalledContent> = withContext(Dispatchers.IO) {
-        val stageDir = File(context.filesDir, "staging/stage_${System.nanoTime()}")
+        val stageDir = File(staging(context.filesDir), "stage_${System.nanoTime()}")
         if (!stageDir.mkdirs()) {
             return@withContext Result.failure(IOException("Failed to create stage directory: ${stageDir.absolutePath}"))
         }
@@ -669,12 +730,13 @@ object ContentManager {
             val rawVersion = json.optString("versionName", "")
             val description = json.optString("description", "")
 
-            val type = rawType.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val type = typeName(rawType).replace(Regex("[^A-Za-z0-9._-]"), "_")
             val versionName = rawVersion.replace(Regex("[^A-Za-z0-9._-]"), "_")
 
             if (type.isEmpty() || type == "." || type == "..") {
                 throw IllegalArgumentException("Invalid type in profile.json: '$rawType'")
             }
+            if (type.equals("Box64EC", ignoreCase = true)) throw UserMessage(R.string.component_box64ec)
             if (versionName.isEmpty() || versionName == "." || versionName == "..") {
                 throw IllegalArgumentException("Invalid versionName in profile.json: '$rawVersion'")
             }
@@ -682,9 +744,12 @@ object ContentManager {
             val contentsDir = File(context.filesDir, "contents")
             val typeDir = File(contentsDir, type)
             val dest = File(typeDir, versionName)
+            // Only the download page may say where a version comes from.
+            File(stageDir, ContentSource.FILE).delete()
 
-            if (dest.exists()) {
-                throw IllegalStateException("already installed, delete first")
+            // Without a readable profile.json it is what a cut-off deletion left. It is not listed, so the user cannot remove it.
+            if (dest.exists() && (list(context).any { it.dir == dest } || !delete(context, InstalledContent(type, versionName, "", dest)))) {
+                throw UserMessage(R.string.component_already_installed, type, versionName, Words(R.string.settings_title), Words(R.string.settings_tab_components))
             }
 
             dest.parentFile?.mkdirs()

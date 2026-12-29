@@ -2,6 +2,7 @@ package dev.zenithblue.panvklauncher
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,7 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
@@ -39,12 +40,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/** Space beside the content of a page that is [width] wide. */
+fun pageSide(width: Dp) = 16.dp + ((width - 760.dp) / 2).coerceAtLeast(0.dp)
 
 /** Scrolling page body: 16dp gutters, content capped at 760dp and centered so landscape/tablet stay readable. */
 @Composable
@@ -52,12 +62,12 @@ fun PageList(
     modifier: Modifier = Modifier,
     content: LazyListScope.() -> Unit
 ) {
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        // The list has the whole width, so that a swipe beside the content scrolls too.
+        val side = pageSide(maxWidth)
         LazyColumn(
-            modifier = Modifier
-                .widthIn(max = 760.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = side, end = side, top = LocalBarHeight.current + 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             content = content
         )
@@ -140,12 +150,30 @@ fun LabeledValue(label: String, value: String, modifier: Modifier = Modifier, mo
     Column(modifier = modifier) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
-            value,
+            Lang.value(value),
             style = MaterialTheme.typography.bodyMedium,
             fontFamily = if (mono) FontFamily.Monospace else null,
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+/**
+ * [style], smaller if a word of [text] is wider than [width]: a long text wraps between its words, and with a larger system font
+ * "vkd3d-proton" gets smaller instead of a break in it.
+ */
+@Composable
+private fun wholeWords(text: String, style: TextStyle, width: Dp): TextStyle {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    return remember(text, style, width, density) {
+        with(density) {
+            val room = Constraints(maxWidth = width.roundToPx())
+            // In dp: with a large system font, Android makes small letters grow more than large ones.
+            generateSequence(style) { it.copy(fontSize = (it.fontSize.toDp() - 0.5.dp).toSp()) }
+                .first { s -> s.fontSize.toDp() < 10.dp || text.split(' ').all { measurer.measure(it, s, constraints = room).lineCount == 1 } }
+        }
     }
 }
 
@@ -161,14 +189,14 @@ fun InfoRow(label: String, value: String, sub: String = "", subIsError: Boolean 
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.widthIn(min = labelWidth.dp, max = labelWidth.dp)
+            label, style = wholeWords(label, MaterialTheme.typography.labelLarge, (labelWidth - 8).dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(labelWidth.dp).padding(end = 8.dp)
         )
         Column(Modifier.weight(1f)) {
-            Text(value, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(Lang.value(value), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (sub.isNotEmpty()) {
                 Text(
-                    sub, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    Lang.value(sub), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     color = if (subIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -181,7 +209,7 @@ fun ErrorBanner(text: String, onDismiss: (() -> Unit)? = null, modifier: Modifie
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .semantics { contentDescription = "Error: $text" },
+            .semantics { contentDescription = Lang.s(R.string.ui_error_spoken, text) },
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.errorContainer,
             contentColor = MaterialTheme.colorScheme.onErrorContainer
@@ -200,7 +228,7 @@ fun ErrorBanner(text: String, onDismiss: (() -> Unit)? = null, modifier: Modifie
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             )
             if (onDismiss != null) {
-                IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, contentDescription = "Dismiss error") }
+                IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, contentDescription = Lang.s(R.string.ui_error_dismiss)) }
             }
         }
     }
@@ -226,7 +254,7 @@ fun DropdownField(
             enabled = enabled,
             modifier = Modifier
                 .fillMaxWidth()
-                .semantics { contentDescription = "$label: $current. Double tap to change." }
+                .semantics { contentDescription = Lang.s(R.string.ui_dropdown_spoken, label, current) }
         ) {
             Row(
                 modifier = Modifier
@@ -237,7 +265,7 @@ fun DropdownField(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(current, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(Lang.value(current), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
             }
@@ -245,7 +273,7 @@ fun DropdownField(
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { (value, text) ->
                 DropdownMenuItem(
-                    text = { Text(text) },
+                    text = { Text(Lang.value(text)) },
                     onClick = { onSelect(value); open = false },
                     modifier = Modifier.heightIn(min = 48.dp)
                 )
@@ -265,8 +293,8 @@ fun ResolutionField(label: String, value: String, onValue: (String) -> Unit, def
     val opts = buildList {
         if (defaultLabel != null) add("" to defaultLabel)
         presets.forEach { add(it to "$it  (${Resolution.parse(it)?.let { p -> Resolution.aspect(p.first, p.second) }})") }
-        if (value.isNotEmpty() && value !in presets) add(value to "$value  (custom)")
-        add("__custom__" to "Custom…")
+        if (value.isNotEmpty() && value !in presets) add(value to Lang.s(R.string.ui_resolution_own_value, value))
+        add("__custom__" to Lang.s(R.string.ui_resolution_own))
     }
     DropdownField(label, opts, value, { if (it == "__custom__") custom = true else onValue(it) }, enabled = enabled)
     if (custom) {
@@ -276,78 +304,39 @@ fun ResolutionField(label: String, value: String, onValue: (String) -> Unit, def
         val err = Resolution.error(w.toIntOrNull(), h.toIntOrNull())
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { custom = false },
-            title = { Text("Custom resolution") },
+            title = { Text(Lang.s(R.string.ui_resolution_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         androidx.compose.material3.OutlinedTextField(
-                            w, { w = it.filter(Char::isDigit).take(4) }, label = { Text("Width") }, singleLine = true,
+                            w, { w = it.filter(Char::isDigit).take(4) }, label = { Text(Lang.s(R.string.ui_resolution_width)) }, singleLine = true,
                             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                             modifier = Modifier.weight(1f)
                         )
                         Text("×")
                         androidx.compose.material3.OutlinedTextField(
-                            h, { h = it.filter(Char::isDigit).take(4) }, label = { Text("Height") }, singleLine = true,
+                            h, { h = it.filter(Char::isDigit).take(4) }, label = { Text(Lang.s(R.string.ui_resolution_height)) }, singleLine = true,
                             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                             modifier = Modifier.weight(1f)
                         )
                     }
                     Text(
-                        err ?: "Aspect ${Resolution.aspect(w.toInt(), h.toInt())}. The game sees this as its screen; it is scaled to fit the display.",
+                        err ?: Lang.s(R.string.ui_resolution_hint, Resolution.aspect(w.toInt(), h.toInt())),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (err != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        "${Resolution.MIN_W}x${Resolution.MIN_H} to ${Resolution.MAX_W}x${Resolution.MAX_H}, even numbers.",
+                        Lang.s(R.string.ui_resolution_range, Resolution.MIN_W, Resolution.MIN_H, Resolution.MAX_W, Resolution.MAX_H),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             },
             confirmButton = {
-                androidx.compose.material3.TextButton(onClick = { onValue("${w.toInt()}x${h.toInt()}"); custom = false }, enabled = err == null) { Text("Use") }
+                androidx.compose.material3.TextButton(onClick = { onValue("${w.toInt()}x${h.toInt()}"); custom = false }, enabled = err == null) { Text(Lang.s(R.string.ui_resolution_use)) }
             },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = { custom = false }) { Text("Cancel") } }
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { custom = false }) { Text(Lang.s(R.string.common_cancel)) } }
         )
     }
-}
-
-/** FPS limit dropdown: Off (0), 30/60/120, or Custom… (1..1000). */
-@Composable
-fun FpsLimitField(value: Int, onValue: (Int) -> Unit) {
-    var custom by remember { mutableStateOf(false) }
-    val presets = listOf(30, 40, 45, 60, 90, 120)
-    val opts = buildList {
-        add("0" to "Off")
-        presets.forEach { add("$it" to "$it FPS") }
-        if (value > 0 && value !in presets) add("$value" to "$value FPS (custom)")
-        add("__custom__" to "Custom…")
-    }
-    DropdownField("FPS limit", opts, value.toString(), { if (it == "__custom__") custom = true else onValue(it.toInt()) })
-    if (custom) FpsCustomDialog(value, onValue) { custom = false }
-}
-
-/** "Custom FPS limit" prompt (1..1000); [onValue] then [onDismiss] on Use. */
-@Composable
-fun FpsCustomDialog(value: Int, onValue: (Int) -> Unit, onDismiss: () -> Unit) {
-    var t by remember { mutableStateOf(if (value > 0) value.toString() else "") }
-    val n = t.toIntOrNull()
-    val ok = n != null && n in 1..1000
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Custom FPS limit") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                androidx.compose.material3.OutlinedTextField(
-                    t, { t = it.filter(Char::isDigit).take(4) }, label = { Text("FPS (1-1000)") }, singleLine = true,
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                    isError = !ok
-                )
-                if (!ok) Text("Enter 1 to 1000.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            }
-        },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = { onValue(n!!); onDismiss() }, enabled = ok) { Text("Use") } },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
 }
 
 /** Busy card: text plus a determinate bar when [progress] is known, indeterminate otherwise. */

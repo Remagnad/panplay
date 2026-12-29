@@ -22,6 +22,7 @@ git -C "$SRC" submodule update --init --recursive --depth 1
 git -C "$SRC" checkout -- .
 git -C "$SRC" apply "$RT/clear-before-external-rendering.patch"
 git -C "$SRC" apply "$RT/panplay-stats.patch"
+git -C "$SRC" apply "$RT/d3d11-desc1-forced-sample-count.patch"
 
 VSRC=$WORK/vkd3d-proton-src
 if [ ! -d "$VSRC/.git" ]; then
@@ -49,6 +50,9 @@ for arch in arm64ec i686; do
 done
 for arch in arm64ec i686; do
     B=$WORK/vkd3d-build-$arch
+    git -C "$VSRC" checkout -q -- .
+    # The shipped i686 build does not have this patch.
+    [ "$arch" != arm64ec ] || git -C "$VSRC" apply "$HERE/../runtimes/vkd3d/coherent-readback.patch"
     rm -rf "$B"
     meson setup "$B" "$VSRC" --cross-file "$HERE/../runtimes/vkd3d/$arch.txt" --buildtype release --strip \
         -Denable_tests=false -Denable_extras=false
@@ -68,7 +72,7 @@ cat > "$PKG/profile.json" <<EOF
   "type": "DXVK",
   "versionName": "$DXVK_VERSION",
   "versionCode": 1,
-  "description": "DXVK $DXVK_TAG ($DXVK_COMMIT) + clear-before-external-rendering fix + PanPlay DXVK_STATS_FILE recorder, built from source with llvm-mingw $LLVM_MINGW_VER (scripts/build-dxvk.sh). ARM64EC system32 + i686 syswow64. D3D12 is the separate VKD3D package.",
+  "description": "DXVK $DXVK_TAG ($DXVK_COMMIT) + clear-before-external-rendering fix + PanPlay DXVK_STATS_FILE recorder + D3D11 DESC1 ForcedSampleCount fix, built from source with llvm-mingw $LLVM_MINGW_VER (scripts/build-dxvk.sh). ARM64EC system32 + i686 syswow64. D3D12 is the separate VKD3D package.",
   "files": [
 $files
   ]
@@ -87,7 +91,7 @@ f = p["files"]
 p["files"] = [x for x in f if "d3d12" not in x["source"]]
 json.dump(p, open(src, "w"), indent=2)
 json.dump({"type": "VKD3D", "versionName": ver, "versionCode": 1,
-           "description": f"vkd3d-proton {tag} ({commit}), d3d12.dll + d3d12core.dll, built from source with llvm-mingw {llvm} (scripts/build-dxvk.sh). ARM64EC system32 + i686 syswow64.",
+           "description": f"vkd3d-proton {tag} ({commit}) + coherent-readback.patch in the ARM64EC d3d12core.dll, d3d12.dll + d3d12core.dll, built from source with llvm-mingw {llvm} (scripts/build-dxvk.sh). ARM64EC system32 + i686 syswow64.",
            "files": [x for x in f if "d3d12" in x["source"]]}, open(dst, "w"), indent=2)
 PY
 

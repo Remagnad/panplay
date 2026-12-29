@@ -63,17 +63,6 @@ public class InputDeviceManager implements Pointer.OnPointerMotionListener, Keyb
         this.pointWindow = pointWindow != null ? pointWindow : xServer.windowManager.rootWindow;
     }
 
-    /**
-     * Refresh the window under the pointer and notify X11 clients when the pointer crosses
-     * between windows. The renderer uses the same pointWindow to choose the active cursor.
-     */
-    private void updatePointWindowAndNotify() {
-        Window previousPointWindow = pointWindow;
-        updatePointWindow();
-        if (previousPointWindow != pointWindow) {
-        }
-    }
-
     public Window getPointWindow() {
         return pointWindow;
     }
@@ -138,10 +127,6 @@ public class InputDeviceManager implements Pointer.OnPointerMotionListener, Keyb
 
     @Override
     public void onPointerButtonPress(Pointer.Button button) {
-        // A client WarpPointer can move the pointer without a physical MotionEvent.
-        // Re-hit-test here as a final guard so clicks never target a stale window.
-        if (!xServer.isRelativeMouseMovement()) updatePointWindowAndNotify();
-
         if (xServer.isRelativeMouseMovement()) {
             WinHandler winHandler = xServer.getWinHandler();
             int wheelDelta = button == Pointer.Button.BUTTON_SCROLL_UP ? MOUSE_WHEEL_DELTA : (button == Pointer.Button.BUTTON_SCROLL_DOWN ? -MOUSE_WHEEL_DELTA : 0);
@@ -149,16 +134,25 @@ public class InputDeviceManager implements Pointer.OnPointerMotionListener, Keyb
         }
         else {
             Window grabWindow = xServer.grabManager.getWindow();
+            // panvk-launcher: a client's own grab (Wine's cursor clipping) gets the press through its grab listener, like
+            // motion and release. Upstream sent it only to the listeners of the grab window, which may have none.
+            boolean clientGrab = grabWindow != null && !xServer.grabManager.isReleaseWithButtons();
+            Window window = null;
             if (grabWindow == null) {
                 grabWindow = pointWindow.getAncestorWithEventId(Event.BUTTON_PRESS);
                 if (grabWindow != null) xServer.grabManager.activatePointerGrab(grabWindow);
             }
+            else if (clientGrab && xServer.grabManager.isOwnerEvents()) {
+                window = pointWindow.getAncestorWithEventId(Event.BUTTON_PRESS);
+                while (window != null && window.getButtonPressListener().client != xServer.grabManager.getClient()) {
+                    window = window.getParent() != null ? window.getParent().getAncestorWithEventId(Event.BUTTON_PRESS) : null;
+                }
+                if (window != null) grabWindow = window;
+            }
 
             if (grabWindow != null && grabWindow.attributes.isEnabled()) {
-                // ButtonPress.state is the modifier/button state immediately before this press.
-                // Pointer.setButton() has already set the new button, so remove it from the snapshot.
-                Bitmask state = getKeyButMask();
-                state.unset(button.flag());
+                Bitmask eventMask = createPointerEventMask();
+                eventMask.unset(button.flag());
 
                 short x = xServer.pointer.getX();
                 short y = xServer.pointer.getY();
@@ -166,27 +160,23 @@ public class InputDeviceManager implements Pointer.OnPointerMotionListener, Keyb
 
                 Window child = grabWindow.isAncestorOf(pointWindow) ? pointWindow : null;
                 if (DEBUG) com.winlator.core.XLog.log("ButtonPress " + button.code() + " at " + x + "," + y + " -> " + grabWindow.id + " (point " + pointWindow.id + ")");
-                grabWindow.sendEvent(Event.BUTTON_PRESS, new ButtonPress(button.code(), xServer.windowManager.rootWindow, grabWindow, child, x, y, localPoint[0], localPoint[1], state));
+                ButtonPress buttonPress = new ButtonPress(button.code(), xServer.windowManager.rootWindow, grabWindow, child, x, y, localPoint[0], localPoint[1], eventMask);
+                if (clientGrab) sendEvent(window, Event.BUTTON_PRESS, buttonPress);
+                else grabWindow.sendEvent(Event.BUTTON_PRESS, buttonPress);
             }
         }
     }
 
     @Override
     public void onPointerButtonRelease(Pointer.Button button) {
-        if (!xServer.isRelativeMouseMovement()) updatePointWindowAndNotify();
-
         if (xServer.isRelativeMouseMovement()) {
             WinHandler winHandler = xServer.getWinHandler();
             winHandler.mouseEvent(MouseEventFlags.getFlagFor(button, false), 0, 0, 0);
         }
         else {
-            // ButtonRelease must be selected/dispatched by its own event bit, not the motion mask.
-            // The old code searched for POINTER_MOTION listeners here, so games without that selection
-            // received ButtonPress but silently lost ButtonRelease.
-            Bitmask releaseMask = new Bitmask();
-            releaseMask.set(Event.BUTTON_RELEASE);
+            Bitmask eventMask = createPointerEventMask();
             Window grabWindow = xServer.grabManager.getWindow();
-            Window window = grabWindow == null || xServer.grabManager.isOwnerEvents() ? pointWindow.getAncestorWithEventMask(releaseMask) : null;
+            Window window = grabWindow == null || xServer.grabManager.isOwnerEvents() ? pointWindow.getAncestorWithEventMask(eventMask) : null;
 
             if (grabWindow != null || window != null) {
                 Window eventWindow = window != null ? window : grabWindow;
@@ -196,12 +186,8 @@ public class InputDeviceManager implements Pointer.OnPointerMotionListener, Keyb
                 short[] localPoint = eventWindow.rootPointToLocal(x, y);
 
                 Window child = eventWindow.isAncestorOf(pointWindow) ? pointWindow : null;
-                // Pointer.setButton() cleared this bit before notifying us; X11's state field
-                // describes the state immediately before the release, so restore it in the snapshot.
-                Bitmask state = getKeyButMask();
-                state.set(button.flag());
-                ButtonRelease buttonRelease = new ButtonRelease(button.code(), xServer.windowManager.rootWindow, eventWindow, child, x, y, localPoint[0], localPoint[1], state);
-                sendEvent(window, Event.BUTTON_RELEASE, buttonRelease);
+                ButtonRelease buttonRelease = new ButtonRelease(button.code(), xServer.windowManager.rootWindow, eventWindow, child, x, y, localPoint[0], localPoint[1], eventMask);
+                sendEvent(window, eventMask, buttonRelease);
             }
 
             if (xServer.pointer.getButtonMask().isEmpty() && xServer.grabManager.isReleaseWithButtons()) {
@@ -212,7 +198,7 @@ public class InputDeviceManager implements Pointer.OnPointerMotionListener, Keyb
 
     @Override
     public void onPointerMove(short x, short y) {
-        updatePointWindowAndNotify();
+        updatePointWindow();
         Bitmask eventMask = createPointerEventMask();
         Window grabWindow = xServer.grabManager.getWindow();
         Window window = grabWindow == null || xServer.grabManager.isOwnerEvents() ? pointWindow.getAncestorWithEventMask(eventMask) : null;
@@ -229,7 +215,7 @@ public class InputDeviceManager implements Pointer.OnPointerMotionListener, Keyb
     @Override
     public void onKeyPress(byte keycode, int keysym) {
         Window focusedWindow = xServer.windowManager.getFocusedWindow();
-        if (focusedWindow == null) { if (DEBUG) com.winlator.core.XLog.log("KeyPress " + (keycode & 0xff) + " dropped: focus None"); return; }
+        if (focusedWindow == null) { if (DEBUG) com.winlator.core.XLog.log("KeyPress dropped: focus None"); return; }
         updatePointWindow();
 
         Window eventWindow = null;
@@ -239,12 +225,12 @@ public class InputDeviceManager implements Pointer.OnPointerMotionListener, Keyb
             child = eventWindow != null && eventWindow.isAncestorOf(pointWindow) ? pointWindow : null;
         }
         if (eventWindow == null) {
-            if (!focusedWindow.hasEventListenerFor(Event.KEY_PRESS)) { if (DEBUG) com.winlator.core.XLog.log("KeyPress " + (keycode & 0xff) + " dropped: focus " + focusedWindow.id + " has no listener"); return; }
+            if (!focusedWindow.hasEventListenerFor(Event.KEY_PRESS)) { if (DEBUG) com.winlator.core.XLog.log("KeyPress dropped: focus " + focusedWindow.id + " has no listener"); return; }
             eventWindow = focusedWindow;
         }
 
         if (!eventWindow.attributes.isEnabled()) return;
-        if (DEBUG) com.winlator.core.XLog.log("KeyPress " + (keycode & 0xff) + " sym=0x" + Integer.toHexString(keysym) + " -> " + eventWindow.id + " (focus " + focusedWindow.id + ", point " + pointWindow.id + ")");
+        if (DEBUG) com.winlator.core.XLog.log("KeyPress -> " + eventWindow.id + " (focus " + focusedWindow.id + ", point " + pointWindow.id + ")");
 
         Bitmask keyButMask = getKeyButMask();
         short x = xServer.pointer.getX();

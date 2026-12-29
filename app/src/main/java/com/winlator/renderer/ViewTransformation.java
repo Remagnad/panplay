@@ -1,5 +1,7 @@
 package com.winlator.renderer;
 
+import com.winlator.math.XForm;
+
 public class ViewTransformation {
     private int outerWidth;
     private int outerHeight;
@@ -14,6 +16,19 @@ public class ViewTransformation {
     public float sceneScaleY;
     public float sceneOffsetX;
     public float sceneOffsetY;
+
+    /**
+     * The smallest surface for a view of [outerWidth] x [outerHeight] that shows the inner picture pixel by pixel, with the bars
+     * beside it unless [stretched]. Null: the view itself is not larger.
+     */
+    public static int[] smallSurface(int outerWidth, int outerHeight, int innerWidth, int innerHeight, boolean stretched) {
+        int width = innerWidth, height = innerHeight;
+        if (!stretched) { // rounded up, or update() would shrink the picture
+            if ((long)outerWidth * innerHeight > (long)outerHeight * innerWidth) width = (int)Math.ceil((double)outerWidth * innerHeight / outerHeight);
+            else height = (int)Math.ceil((double)outerHeight * innerWidth / outerWidth);
+        }
+        return width < outerWidth && height < outerHeight ? new int[]{width, height} : null;
+    }
 
     public void update(int outerWidth, int outerHeight, int innerWidth, int innerHeight) {
         this.outerWidth = Math.max(1, outerWidth);
@@ -35,17 +50,14 @@ public class ViewTransformation {
         sceneOffsetX = (innerWidth - innerWidth * sceneScaleX) * 0.5f;
         sceneOffsetY = (innerHeight - innerHeight * sceneScaleY) * 0.5f;
     }
+    
     /**
-     * Build the inverse of the renderer's screen-to-surface mapping for pointer input.
-     *
-     * In fitted mode, GL uses a centered viewport with a uniform [aspect] scale, so
-     * pointer coordinates must subtract the viewport offset BEFORE applying 1/aspect.
-     * In fullscreen mode, GL stretches the X screen to the whole surface, so each axis
-     * has its own inverse scale and there is no letterbox offset.
+     * Inverse of the renderer mapping, used to map Android touch coordinates into X screen space.
+     * Fitted mode removes the centered viewport offset before scaling; fullscreen stretches each axis.
      */
     public float[] makeInputTransform(float[] transform, boolean fullscreen) {
         if (fullscreen) {
-            return com.winlator.math.XForm.set(transform,
+            return XForm.set(transform,
                 (float)innerWidth / outerWidth, 0,
                 0, (float)innerHeight / outerHeight,
                 0, 0
@@ -53,11 +65,10 @@ public class ViewTransformation {
         }
 
         float inverseAspect = 1.0f / aspect;
-        return com.winlator.math.XForm.set(transform,
+        return XForm.set(transform,
             inverseAspect, 0,
             0, inverseAspect,
             -viewOffsetX * inverseAspect, -viewOffsetY * inverseAspect
         );
     }
-
 }
