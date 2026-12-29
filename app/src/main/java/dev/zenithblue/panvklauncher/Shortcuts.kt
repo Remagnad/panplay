@@ -293,8 +293,11 @@ object ShortcutStore {
                 .let { l -> (l.firstOrNull { it.exists() } ?: l.last()).path }
             findExeIn(p) ?: p
         }
-        return if (containerId.isNullOrBlank()) resolve()
-        else ContainerRegistry.withContainer(ctx, containerId, resolve)
+        val selected = containerId?.takeIf { id ->
+            id.isNotBlank() && ContainerRegistry.list(ctx).any { it.id == id }
+        }
+        return if (selected == null) resolve()
+        else ContainerRegistry.withContainer(ctx, selected, resolve)
     }
 
     private val NOT_GAME = Regex("(?i)unins|setup|install|redist|vcredist|dxsetup|crash|report|updater|dotnet|handler|config")
