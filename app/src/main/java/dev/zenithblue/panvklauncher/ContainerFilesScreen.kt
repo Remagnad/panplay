@@ -47,7 +47,8 @@ fun ContainersScreen(
     onOpenFiles: (ContainerProfile) -> Unit,
     onOpenExplorer: (ContainerProfile) -> Unit,
     onRename: (ContainerProfile, String) -> Unit,
-    onDelete: (ContainerProfile) -> Unit
+    onDelete: (ContainerProfile) -> Unit,
+    footer: @Composable () -> Unit = {}
 ) {
     var createDialog by remember { mutableStateOf(false) }
     var createName by remember { mutableStateOf("") }
@@ -155,6 +156,7 @@ fun ContainersScreen(
                 }
             }
         }
+        item { footer() }
     }
 
     if (createDialog) {
