@@ -1341,7 +1341,10 @@ fun LauncherApp(
                 "direct3d" -> Direct3dSettings(isDxvkEnabled, { toggleDxvk(it) }, isVkd3dEnabled, { toggleVkd3d(it) })
                 "hud" -> DxvkHudSettings()
                 "environment" -> WineEnvironment(isContainerSetup, isSettingUp, isWineRunning, running, installedComponents, selectedDriver, onStop = { stopWine() })
-                "container" -> ContainerFiles(enabled = !isWineRunning && !isSettingUp)
+                "container" -> ContainerFilesPage(
+                    enabled = !isWineRunning && !isSettingUp,
+                    onOpenExplorer = { runExplorer() }
+                )
                 "tools" -> WineTools(
                     actionEnabled = wineReady,
                     onLaunchExplorer = { runExplorer() },
