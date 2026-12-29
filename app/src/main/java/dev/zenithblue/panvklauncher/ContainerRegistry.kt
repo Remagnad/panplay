@@ -24,29 +24,19 @@ object ContainerRegistry {
     fun ensure(context: Context) = synchronized(lock) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val root = File(context.filesDir, "wine-profiles")
+        val previousRoot = File(context.filesDir, "containers")
+        val currentPrefix = File(context.filesDir, "container")
         if (!root.isDirectory && !root.mkdirs()) {
             throw IOException("Cannot create Wine profiles directory: ${root.absolutePath}")
         }
 
         var profiles = readProfiles(prefs.getString(KEY_PROFILES, null))
         if (!prefs.getBoolean(KEY_MIGRATED, false)) {
-            val legacy = File(context.filesDir, "container")
             val defaultDir = File(root, DEFAULT_ID)
-            if (legacy.exists() && !defaultDir.exists()) {
-                // Both directories live under filesDir on the same filesystem, so prefer an atomic rename:
-                // this preserves the Wine prefix and symlinks without temporarily duplicating large game data.
-                if (!legacy.renameTo(defaultDir)) {
-                    val staging = File(root, ".default-migrating")
-                    if (staging.exists()) deleteTree(staging)
-                    if (!copyTree(legacy, staging) || !staging.renameTo(defaultDir)) {
-                        deleteTree(staging)
-                        throw IOException("Could not safely migrate the existing Wine container")
-                    }
-                    // Leave the legacy copy in place if safe cleanup fails; never risk following a symlink.
-                    deleteTree(legacy)
-                }
-            } else if (!defaultDir.exists()) {
-                if (!defaultDir.mkdirs()) throw IOException("Could not create default container directory")
+            if (currentPrefix.exists() && !defaultDir.exists()) {
+                moveDirectory(currentPrefix, defaultDir)
+            } else if (!defaultDir.exists() && !defaultDir.mkdirs()) {
+                throw IOException("Could not create default container directory")
             }
             if (profiles.none { it.id == DEFAULT_ID }) {
                 profiles = profiles + ContainerProfile(DEFAULT_ID, DEFAULT_ID)
@@ -59,14 +49,95 @@ object ContainerRegistry {
             throw IllegalStateException("PanPlay has no containers registered")
         }
 
+        // PanPlay used files/containers/<profile-id> before 1.4.1. The upstream
+        // Proton-prefix manager also uses files/containers, so move known profile
+        // IDs first and then classify the remaining folders by their metadata.
+        val recovered = profiles.toMutableList()
+        for (profile in profiles.toList()) {
+            val oldDir = File(previousRoot, profile.id)
+            val newDir = File(root, profile.id)
+            if (oldDir.isDirectory && oldDir.listFiles().orEmpty().isNotEmpty()) {
+                when {
+                    !newDir.exists() || newDir.listFiles().orEmpty().isEmpty() -> {
+                        if (newDir.exists() && !deleteTree(newDir)) {
+                            throw IOException("Could not replace empty profile directory: ${newDir.absolutePath}")
+                        }
+                        moveDirectory(oldDir, newDir)
+                    }
+                    else -> {
+                        val id = uniqueId(recovered, "recovered-${profile.id}")
+                        val target = File(root, id)
+                        moveDirectory(oldDir, target)
+                        recovered += ContainerProfile(id, "${profile.name} (recovered)")
+                    }
+                }
+            }
+        }
+
+        // Any remaining folder with use_Proton metadata is an upstream per-Proton
+        // prefix. Keep it under the default profile; other Wine prefixes become
+        // user-visible profiles instead of being mistaken for Proton versions.
+        val defaultDir = File(root, DEFAULT_ID)
+        if (!defaultDir.exists() && !defaultDir.mkdirs()) {
+            throw IOException("Could not create default container directory")
+        }
+        for (oldDir in previousRoot.listFiles().orEmpty().filter { it.isDirectory }) {
+            val metadata = runCatching { JSONObject(File(oldDir, "container.json").readText()) }.getOrNull()
+            if (metadata?.has("use_Proton") == true) {
+                val destinationRoot = File(defaultDir, "containers")
+                if (!destinationRoot.exists() && !destinationRoot.mkdirs()) {
+                    throw IOException("Could not create Proton prefix directory")
+                }
+                val destination = File(destinationRoot, oldDir.name)
+                if (!destination.exists()) moveDirectory(oldDir, destination)
+            } else if (isPrefixDirectory(oldDir)) {
+                val preferred = oldDir.name.takeIf { it.matches(Regex("[a-zA-Z0-9_-]{1,64}")) } ?: "recovered"
+                val id = uniqueId(recovered, preferred)
+                val target = File(root, id)
+                moveDirectory(oldDir, target)
+                recovered += ContainerProfile(id, oldDir.name)
+            }
+        }
+
+        // If an older build had already moved files/container into wine-profiles/default,
+        // retain that profile. A second files/container can be a newer prefix created by
+        // 1.4.1; expose it as a separate recovered profile instead of overwriting either.
+        if (currentPrefix.isDirectory && currentPrefix.listFiles().orEmpty().isNotEmpty()) {
+            val legacyDefault = File(root, DEFAULT_ID)
+            if (!isPrefixDirectory(legacyDefault) && legacyDefault.listFiles().orEmpty().isEmpty()) {
+                if (!deleteTree(legacyDefault)) throw IOException("Could not replace empty default profile")
+                moveDirectory(currentPrefix, legacyDefault)
+            } else {
+                val id = uniqueId(recovered, "recovered-current")
+                val target = File(root, id)
+                moveDirectory(currentPrefix, target)
+                recovered += ContainerProfile(id, "Recovered current prefix")
+            }
+        }
+
+        profiles = recovered.distinctBy { it.id }
         profiles.forEach { profile ->
             val dir = File(root, profile.id)
-            if (!dir.exists()) dir.mkdirs()
+            if (!dir.exists() && !dir.mkdirs()) {
+                throw IOException("Could not create container directory: ${dir.absolutePath}")
+            }
+        }
+        if (profiles.none { it.id == DEFAULT_ID }) {
+            profiles = listOf(ContainerProfile(DEFAULT_ID, DEFAULT_ID)) + profiles
+            val dir = File(root, DEFAULT_ID)
+            if (!dir.exists() && !dir.mkdirs()) throw IOException("Could not create default container directory")
+        }
+        if (profiles != readProfiles(prefs.getString(KEY_PROFILES, null))) {
+            prefs.edit().putString(KEY_PROFILES, encode(profiles)).apply()
         }
 
         val active = prefs.getString(KEY_ACTIVE, null)
         if (active == null || profiles.none { it.id == active }) {
             prefs.edit().putString(KEY_ACTIVE, profiles.first().id).apply()
+        } else if (active == DEFAULT_ID && !ContainerCheck.isReady(File(root, DEFAULT_ID)) &&
+            profiles.firstOrNull { it.id.startsWith("recovered") }?.let { ContainerCheck.isReady(File(root, it.id)) } == true) {
+            val recoveredReady = profiles.first { it.id.startsWith("recovered") && ContainerCheck.isReady(File(root, it.id)) }
+            prefs.edit().putString(KEY_ACTIVE, recoveredReady.id).apply()
         }
     }
 
@@ -177,6 +248,33 @@ object ContainerRegistry {
                 prefs.edit().putString(KEY_ACTIVE, remaining.first().id).apply()
             }
             return localized(context, R.string.container_deleted, target.name)
+        }
+    }
+
+
+    private fun isPrefixDirectory(dir: File): Boolean =
+        File(dir, ".wine").exists() || File(dir, "container.json").isFile ||
+            File(dir, ".setup-ok").isFile || File(dir, "system.reg").isFile
+
+    private fun uniqueId(profiles: List<ContainerProfile>, preferred: String): String {
+        val base = preferred.take(48).ifBlank { "recovered" }
+        if (profiles.none { it.id == base }) return base
+        return generateSequence(2) { it + 1 }.map { "$base-$it" }.first { candidate -> profiles.none { it.id == candidate } }
+    }
+
+    private fun moveDirectory(source: File, destination: File) {
+        if (destination.exists()) throw IOException("Migration destination already exists: ${destination.absolutePath}")
+        destination.parentFile?.let { if (!it.exists() && !it.mkdirs()) throw IOException("Could not create ${it.absolutePath}") }
+        if (source.renameTo(destination)) return
+        val staging = File(destination.parentFile, ".${destination.name}.migrating")
+        if (staging.exists() && !deleteTree(staging)) throw IOException("Could not clear migration staging directory")
+        if (!copyTree(source, staging) || !staging.renameTo(destination)) {
+            deleteTree(staging)
+            throw IOException("Could not safely migrate ${source.absolutePath}")
+        }
+        if (!deleteTree(source)) {
+            // Both copies remain available if cleanup fails; never delete the successful destination.
+            throw IOException("Migrated ${source.absolutePath}, but could not remove its old copy")
         }
     }
 
