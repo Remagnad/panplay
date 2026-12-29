@@ -1284,12 +1284,20 @@ fun LauncherApp(
     }
 
     val pages = rememberSaveableStateHolder() // the games keep their scroll position
+    var showContainerManager by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = showContainerManager) { showContainerManager = false }
     val covered = SessionFlow.view.collectAsState().value?.let { it.phase != SessionPhase.PLAYING } == true
     var again by remember { mutableStateOf<FirstStart?>(null) } // lost with the activity: then the settings are there again
     val pagesNow = if (first.open) first else again?.takeIf { it.open }
     if (pagesNow != null) FirstStartPages(pagesNow, remember { FirstPhone(context) }, logs) {
         if (!pagesNow.again) WhatsNew.markSeen(context)
         pagesNow.finish()
+    } else if (showContainerManager) {
+        ContainerFilesPage(
+            enabled = !wineBusy,
+            onOpenExplorer = { runExplorer() },
+            onSelectionChanged = { isContainerSetup = ContainerManager.isSetup(context) }
+        )
     } else Crossfade(SettingsView.open, if (covered) Modifier.clearAndSetSemantics {} else Modifier, label = "page") { settings ->
         if (!settings) pages.SaveableStateProvider("games") {
             GamesScreen(
@@ -1299,7 +1307,8 @@ fun LauncherApp(
                 runningName = running,
                 onStop = { stopWine() },
                 onLaunch = { runShortcut(it) },
-                onSettings = { SettingsView.open = true }
+                onSettings = { SettingsView.open = true },
+                onContainers = { showContainerManager = true }
             )
         } else SettingsPages(
             running = wineBusy,
