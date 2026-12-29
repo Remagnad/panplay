@@ -177,7 +177,7 @@ fun GamePages(
     BackHandler { if (page != null) page = null else onClose() }
 
     var ctlRev by remember { mutableStateOf(0) }
-    val info = remember(g.id, g.exe, g.arch, g.components, ctlRev, busy, Lang.tag) { LaunchInfoResolver.resolve(ctx, g) }
+    val info = remember(g.id, g.exe, g.arch, g.components, g.containerId, ctlRev, busy, Lang.tag) { LaunchInfoResolver.resolve(ctx, g) }
     // PE import scan + engine hint (Godot/Unity/Unreal) off the main thread; the exe can be tens of MB.
     val detected by produceState<RenderApi.Detected?>(null, info.exePath) { value = withContext(Dispatchers.IO) { RenderApi.detect(info.exePath) } }
     val mode = Box64Presets.resolve(Box64Presets.modeFor(g)).let { if (info.arch != "i386" && Box64Presets.isBox(it)) FexPresets.DEFAULT else it }
@@ -274,6 +274,20 @@ fun GamePages(
                     }
                 }
                 GamePage.COMPATIBILITY -> PageList {
+                    item {
+                        SettingsCard {
+                            val containers = remember(g.id) { ContainerRegistry.list(ctx) }
+                            val globalContainer = containers.firstOrNull { it.id == ContainerRegistry.activeId(ctx) }?.name ?: "Default"
+                            val selectedContainer = g.containerId.takeIf { id -> id.isBlank() || containers.any { it.id == id } } ?: ""
+                            DropdownField(
+                                "Wine container",
+                                listOf("" to "Use selected container ($globalContainer)") + containers.map { it.id to it.name },
+                                selectedContainer,
+                                { id -> edit { it.copy(containerId = id) } }
+                            )
+                            Note("A specific container stays assigned to this game. The global option follows the container selected in Settings.")
+                        }
+                    }
                     item {
                         SettingsCard {
                             // Box64 (WowBox64) only emulates 32-bit WoW64 processes; 64-bit games always use FEX.
