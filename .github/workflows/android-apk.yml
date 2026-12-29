@@ -1,8 +1,7 @@
-name: Android APK
+name: Android APK + Tests
 
 on:
-  # Full validation is reserved for main and PRs. Feature/update branches can
-  # be built on demand from the Actions tab without paying for the full test suite.
+  # Full validation runs on main/PRs and can be dispatched against any ref.
   push:
     branches:
       - main
@@ -11,17 +10,17 @@ on:
       - main
   workflow_dispatch:
     inputs:
-      run_unit_tests:
-        description: "Run the complete unit-test suite after building (leave disabled for quick device testing)."
-        required: false
-        type: boolean
-        default: false
+      ref:
+        description: "Branch or commit to build and test."
+        required: true
+        type: string
+        default: update/upstream-panplay-1.4.1
 
 permissions:
   contents: read
 
 concurrency:
-  group: android-apk-${{ github.ref }}
+  group: android-apk-${{ inputs.ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -37,6 +36,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Capture checked-out source revision
+        id: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Set up Java
         uses: actions/setup-java@v6
@@ -304,7 +309,6 @@ jobs:
           echo "built=true" >> "$GITHUB_OUTPUT"
 
       - name: Run unit tests
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_unit_tests }}
         run: |
           ./gradlew --no-daemon --stacktrace \
             :app:testDebugUnitTest \
@@ -312,12 +316,8 @@ jobs:
             -PcomponentsDir="$COMPONENTS_DIR" \
             -Pdx12AssetsDir="$BUILD_DIR/dx12-test-assets"
 
-      - name: Skip unit tests for quick manual build
-        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.run_unit_tests }}
-        run: echo "Quick build selected: APK assembled; full unit-test suite skipped."
-
       - name: Upload unit test reports
-        if: ${{ always() && (github.event_name != 'workflow_dispatch' || inputs.run_unit_tests) }}
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: panplay-test-reports-${{ github.run_number }}-${{ github.run_attempt }}
@@ -331,7 +331,7 @@ jobs:
         if: always() && steps.signing.outputs.configured == 'true' && steps.apk.outputs.built == 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: panplay-full-debug-${{ github.sha }}
+          name: panplay-full-debug-${{ steps.source.outputs.sha }}
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           compression-level: 0
