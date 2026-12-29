@@ -91,7 +91,11 @@ class LangScreenTest {
 
     /** As a new process: Android makes the providers of the manifest before anything else. */
     @Before fun start() {
-        ReflectionHelpers.setStaticField(Lang::class.java, "english", ReflectionHelpers.getStaticField(Lang::class.java, "none"))
+        val none = ReflectionHelpers.getStaticField(Lang::class.java, "none")
+        ReflectionHelpers.setStaticField(Lang::class.java, "english", none)
+        // Robolectric runs several simulated processes in one JVM. Reset the Compose state too,
+        // otherwise init() can mistake the previous test's language for this process's initial one.
+        ReflectionHelpers.getStaticField<MutableState<Any>>(Lang::class.java, "shown\$delegate").value = none
         val info = app.packageManager.resolveContentProvider(ContainerDocumentsProvider.AUTHORITY, 0)!!
         Robolectric.buildContentProvider(ContainerDocumentsProvider::class.java).create(info)
     }
@@ -438,11 +442,14 @@ class LangScreenTest {
     @Test fun textsThatAndroidKeeps() {
         val roots = DocumentsContract.buildRootsUri(ContainerDocumentsProvider.AUTHORITY)
         fun roots() = shadowOf(app.contentResolver).notifiedUris.count { it.uri == roots }
-        Lang.set("de")
+        // The saved language can be left by another test. Always exercise two real language changes.
+        val first = if (Lang.tag == "de") "fr" else "de"
+        val second = if (first == "de") "fr" else "de"
+        Lang.set(first)
         soon("roots") { roots().takeIf { it == 1 } }
         assertEquals("no channel, no question from Android", 0, manager.notificationChannels.size)
         manager.createNotificationChannel(NotificationChannel(StoreDownloadService.CHANNEL, "old", NotificationManager.IMPORTANCE_LOW))
-        Lang.set("fr")
+        Lang.set(second)
         soon("name of the channel") { manager.getNotificationChannel(StoreDownloadService.CHANNEL).name.takeIf { it != "old" } }
         soon("roots") { roots().takeIf { it == 2 } }
         assertEquals("no other channel", 1, manager.notificationChannels.size)
