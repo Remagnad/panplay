@@ -15,7 +15,7 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 
 /** Document ids and files of [base] (canonical). Nothing here leaves [base] through a link. */
-internal class ContainerFiles(private val base: File) {
+internal class ContainerFiles(val base: File) {
     fun file(id: String): File {
         val f = if (id == "root") base else File(base, id).canonicalFile
         if (f != base && !f.path.startsWith(base.path + File.separator)) throw SecurityException("outside container: $id")
@@ -68,18 +68,15 @@ internal class ContainerFiles(private val base: File) {
 
 /** Exposes filesDir/container (Wine prefix etc.) to the system Files app via SAF. Root doc id = "root". */
 class ContainerDocumentsProvider : DocumentsProvider() {
-    private val base: File by lazy { File(context!!.filesDir, "container").also { it.mkdirs() }.canonicalFile }
+    // Resolve the globally selected profile for each provider operation; never expose obsolete filesDir/container.
+    private fun files() = ContainerFiles(ContainerRegistry.activeDir(context!!).canonicalFile)
 
-    private val files by lazy { ContainerFiles(base) }
-    private fun file(id: String) = files.file(id)
-    private fun id(f: File) = files.id(f)
-
-    private fun row(c: MatrixCursor, f: File) {
+    private fun row(c: MatrixCursor, files: ContainerFiles, f: File) {
         val dir = f.isDirectory
         var flags = Document.FLAG_SUPPORTS_DELETE or Document.FLAG_SUPPORTS_RENAME
         if (dir) flags = flags or Document.FLAG_DIR_SUPPORTS_CREATE else flags = flags or Document.FLAG_SUPPORTS_WRITE
-        c.newRow().add(Document.COLUMN_DOCUMENT_ID, id(f))
-            .add(Document.COLUMN_DISPLAY_NAME, if (f == base) Lang.s(R.string.files_root) else f.name)
+        c.newRow().add(Document.COLUMN_DOCUMENT_ID, files.id(f))
+            .add(Document.COLUMN_DISPLAY_NAME, if (f == files.base) Lang.s(R.string.files_root) else f.name)
             .add(Document.COLUMN_SIZE, if (dir) null else f.length())
             .add(Document.COLUMN_LAST_MODIFIED, f.lastModified())
             .add(Document.COLUMN_FLAGS, flags)
@@ -106,25 +103,34 @@ class ContainerDocumentsProvider : DocumentsProvider() {
         }
 
     override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor =
-        MatrixCursor(projection ?: DOC_COLS).also { row(it, file(documentId)) }
+        MatrixCursor(projection ?: DOC_COLS).also { c ->
+            val files = files()
+            row(c, files, files.file(documentId))
+        }
 
     override fun queryChildDocuments(parentDocumentId: String, projection: Array<out String>?, sortOrder: String?): Cursor =
         MatrixCursor(projection ?: DOC_COLS).also { c ->
-            files.children(parentDocumentId).forEach { row(c, it) }
+            val files = files()
+            files.children(parentDocumentId).forEach { row(c, files, it) }
         }
 
     override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor =
-        ParcelFileDescriptor.open(file(documentId), ParcelFileDescriptor.parseMode(mode))
+        ParcelFileDescriptor.open(files().file(documentId), ParcelFileDescriptor.parseMode(mode))
 
     override fun createDocument(parentDocumentId: String, mimeType: String, displayName: String): String =
-        files.create(parentDocumentId, displayName, mimeType == Document.MIME_TYPE_DIR)
+        files().create(parentDocumentId, displayName, mimeType == Document.MIME_TYPE_DIR)
 
     override fun deleteDocument(documentId: String) = files.delete(documentId)
 
     override fun renameDocument(documentId: String, displayName: String): String = files.rename(documentId, displayName)
 
     override fun isChildDocument(parentDocumentId: String, documentId: String) =
-        runCatching { file(documentId).path.startsWith(file(parentDocumentId).path) }.getOrDefault(false)
+        runCatching {
+            val files = files()
+            val parent = files.file(parentDocumentId).canonicalFile
+            val child = files.file(documentId).canonicalFile
+            child != parent && child.path.startsWith(parent.path + File.separator)
+        }.getOrDefault(false)
 
     companion object {
         const val AUTHORITY = "dev.zenithblue.panvklauncher.documents" // as in the manifest
