@@ -28,7 +28,7 @@
     },
     {
       "file": "box64-0.4.5-2-76a690c.wcp",
-      "sha256": "a3d49a7daee2961e22a2a968ea6661e04fb120a18f300d45b91ee94296312330",
+      "sha256": "70996672e607cbc94a2a23a5be7bf863cfaf5e63d4f18ddb40d0e90ebf80b9c7",
       "build": "scripts/build-box64-wow64.sh"
     },
     {
@@ -48,7 +48,7 @@
     },
     {
       "file": "MangoHud-0.8.4-1.wcp",
-      "sha256": "821d205654756a8150bd1f9808f57e32db9d02e6466267362aae81395684fb0e",
+      "sha256": "fb6eb692f5019f7a745523f155807b6d85de4d395e60c2aa441cee757cf972ca",
       "build": "scripts/build-mangohud.sh"
     }
   ]

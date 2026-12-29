@@ -145,9 +145,14 @@ jobs:
 
       - name: Build Box64 WOW64 support
         run: |
-          OUT="$GITHUB_WORKSPACE/app/src/main/assets/deps/wow64" \
-          OUT_WCP="$COMPONENTS_DIR" WORK="$BUILD_DIR/components-build" JOBS="$BUILD_JOBS" \
-            sh scripts/build-box64-wow64.sh
+          DLL=app/src/main/assets/deps/wow64/wowbox64.dll
+          if python3 scripts/check-components.py check-build scripts/build-box64-wow64.sh "$COMPONENTS_DIR" && test -s "$DLL"; then
+            echo "Using checksum-verified Box64 WCP and WOW64 DLL from cache"
+          else
+            OUT="$GITHUB_WORKSPACE/app/src/main/assets/deps/wow64" \
+            OUT_WCP="$COMPONENTS_DIR" WORK="$BUILD_DIR/components-build" JOBS="$BUILD_JOBS" \
+              sh scripts/build-box64-wow64.sh
+          fi
 
       - name: Build PulseAudio and ALSA Android components
         run: |
@@ -211,16 +216,42 @@ jobs:
               name = component["file"]
               if name.startswith("fexcore-"):
                   inspect(name, [
+                      "profile.json",
                       "wine/aarch64-windows/libarm64ecfex.dll",
                       "wine/aarch64-windows/libwow64fex.dll",
                   ])
+              elif name.startswith("dxvk-"):
+                  inspect(name, [
+                      "profile.json",
+                      *[f"{arch}/{dll}" for arch in ("system32", "syswow64")
+                        for dll in ("d3d8.dll", "d3d9.dll", "d3d10core.dll", "d3d11.dll", "dxgi.dll")],
+                  ])
+              elif name.startswith("vkd3d-"):
+                  inspect(name, [
+                      "profile.json",
+                      *[f"{arch}/{dll}" for arch in ("system32", "syswow64")
+                        for dll in ("d3d12.dll", "d3d12core.dll")],
+                  ])
+              elif name.startswith("box64-"):
+                  inspect(name, ["profile.json", "system32/wowbox64.dll"])
+              elif name.startswith("PulseAudio-"):
+                  inspect(name, [
+                      "profile.json", "bin/pulseaudio", "bin/pactl", "lib/libpulse.so",
+                      "lib/modules/module-native-protocol-unix.so",
+                      "lib/modules/module-aaudio-sink.so",
+                  ])
+              elif name.startswith("ALSA-"):
+                  inspect(name, [
+                      "profile.json", "lib/libasound.so",
+                      "lib/alsa-lib/libasound_module_pcm_aaudio.so",
+                  ])
               elif name.startswith("Mesa-Zink-"):
                   inspect(name, [
-                      "lib/libEGL.so.1", "lib/libGLESv2.so.2",
+                      "profile.json", "lib/libEGL.so.1", "lib/libGLESv2.so.2",
                       "lib/libGLESv1_CM.so.1", "lib/dri/zink_dri.so",
                   ])
               elif name.startswith("MangoHud-"):
-                  inspect(name, ["lib/libMangoHud.so"])
+                  inspect(name, ["profile.json", "lib/libMangoHud.so"])
           PY
 
       - name: Fetch pinned D3D12 Multithreading test data

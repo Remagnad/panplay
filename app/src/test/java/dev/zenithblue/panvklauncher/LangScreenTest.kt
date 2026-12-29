@@ -497,7 +497,20 @@ class LangScreenTest {
             FpsOverlayPrefs.setOn(app, true)
             ReflectionHelpers.setStaticField(ContainerManager::class.java, "lastComponents", mapOf("Proton" to "11.0-2-arm64ec", "DXVK" to "3.1.1-5-arm64ec", "VKD3D" to "3.0.1-452-2-g22307558"))
             for (tab in 0..4) picture("menu$tab-$tag-$mode", mode, dialog = true, tapAt = 93 + 48 * tab) {
-                GameMenu(false, {}, {}, {}, {}, {}, false, {}, {}, {})
+                GameMenu(
+                    hidden = false,
+                    onHide = {},
+                    touchMode = TouchInputPrefs.ABSOLUTE,
+                    onTouchModeChanged = {},
+                    onStretch = {},
+                    onControlsChanged = {},
+                    onEditLayout = {},
+                    onKeyboard = {},
+                    askStop = false,
+                    onAskStop = {},
+                    onStop = {},
+                    onDismiss = {}
+                )
             }
             ReflectionHelpers.setStaticField(ContainerManager::class.java, "lastComponents", emptyMap<String, String>())
             picture("stop-$tag-$mode", mode, dialog = true) { StopGameDialog(game.name, {}, {}, glass = true) }

@@ -101,6 +101,24 @@ def validate() -> None:
     url_components = [item for item in components if item.get("url")]
     if not url_components:
         raise ValueError("manifest has no downloadable components")
+
+    driver_manifest_path = ROOT / "app" / "src" / "main" / "assets" / "bundled-driver.json"
+    driver = json.loads(driver_manifest_path.read_text(encoding="utf-8"))
+    release = driver.get("release", {})
+    for key in ("repo", "tag", "asset", "url", "sha256", "size"):
+        if not release.get(key):
+            raise ValueError(f"bundled-driver.json release.{key} is missing")
+    if release.get("published") is not True:
+        raise ValueError("bundled-driver.json release must be published for CI builds")
+    if not re.fullmatch(r"[0-9a-f]{64}", release["sha256"]):
+        raise ValueError("bundled-driver.json release.sha256 must be 64 lowercase hex characters")
+    if not isinstance(release["size"], int) or release["size"] <= 0:
+        raise ValueError("bundled-driver.json release.size must be a positive integer")
+    expected_driver_url = (
+        f"https://github.com/{release['repo']}/releases/download/{release['tag']}/{release['asset']}"
+    )
+    if release["url"] != expected_driver_url:
+        raise ValueError("bundled-driver.json release.url must match its repo/tag/asset fields")
     print(f"OK manifest: {len(components)} unique components ({len(url_components)} downloaded, {len(actual_built)} built)")
     print("OK component filenames match scripts/components.env")
 
@@ -171,7 +189,12 @@ def verify(output_dir: Path, wow64_dll: Path) -> None:
 
 def verify_apk(apk_path: Path) -> None:
     expected = [f"assets/components/{c['file']}" for c in load_manifest()["components"]]
-    expected.extend(("assets/deps/wow64/wowbox64.dll", "assets/builtin/SquidRoom.bin"))
+    expected.extend((
+        "assets/deps/wow64/wowbox64.dll",
+        "assets/builtin/SquidRoom.bin",
+        "assets/bundled-driver.json",
+        "lib/arm64-v8a/libvulkan_panfrost.so",
+    ))
     with zipfile.ZipFile(apk_path) as apk:
         if bad := apk.testzip():
             raise ValueError(f"APK contains a corrupt ZIP member: {bad}")
