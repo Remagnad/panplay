@@ -410,7 +410,7 @@ fun LauncherApp(
                                     runCatching { ContainerManager.moveOwnUsers(context, opts.components) }.exceptionOrNull()
                                 }
                             }
-                            if (why == null) whenUsable(sc, exe, retry, page, start) else {
+                            if (why == null) whenUsable(sc, exe, retry, page, start, containerId) else {
                                 addLog("The folder was not moved: ${why.message}")
                                 android.widget.Toast.makeText(context, Lang.s(R.string.start_not_moved, why as? UserMessage ?: why.message), android.widget.Toast.LENGTH_LONG).show()
                             }
@@ -566,13 +566,13 @@ fun LauncherApp(
                     question = StartQuestion(Lang.s(R.string.start_epic_title),
                         "${e.text}\n\n${Lang.s(R.string.start_epic_text)}",
                         Lang.s(if (e.signedOut) R.string.stores_sign_in else R.string.common_try_again),
-                        onYes = { if (e.signedOut) context.startActivity(Intent(context, EpicApi.signInPage)) else if (wineIdle()) startWineExe(exePath, sc) },
-                        onSkip = { if (wineIdle()) startWineExe(exePath, sc, signIn = false) })
+                        onYes = { if (e.signedOut) context.startActivity(Intent(context, EpicApi.signInPage)) else if (wineIdle()) startWineExe(exePath, sc, containerId = containerId) },
+                        onSkip = { if (wineIdle()) startWineExe(exePath, sc, signIn = false, containerId = containerId) })
                 }
             } catch (e: SteamNeeded) {
                 refused = true
                 mainHandler.post {
-                    val again = { if (wineIdle()) startWineExe(exePath, sc) }
+                    val again = { if (wineIdle()) startWineExe(exePath, sc, containerId = containerId) }
                     question = when (e.need) {
                         SteamNeeded.Need.ANSWER -> StartQuestion(SteamHost.TITLE, SteamHost.QUESTION, Lang.s(R.string.steam_host_allow),
                             onYes = { SteamHost.answer(context, true); again() }, skip = Lang.s(R.string.common_not_now), onSkip = { SteamHost.answer(context, false); again() })
@@ -583,7 +583,7 @@ fun LauncherApp(
                             onYes = { SteamClient.load(context); afterSteam = again })
                         SteamNeeded.Need.START -> StartQuestion(Lang.s(R.string.start_steam_title), e.text, Lang.s(R.string.start_steam_button), onYes = {
                             scope.launch { withContext(Dispatchers.IO) { SteamClient.entry(context) }?.let { if (wineIdle()) startWineExe(it.exe, it) } }
-                        }, onSkip = { if (wineIdle()) startWineExe(exePath, sc, signIn = false) })
+                        }, onSkip = { if (wineIdle()) startWineExe(exePath, sc, signIn = false, containerId = containerId) })
                     }
                 }
             } catch (t: Throwable) {
@@ -777,7 +777,8 @@ fun LauncherApp(
                 exePickerLauncher.launch(arrayOf("*/*"))
             } else if (path.startsWith("__SC__:")) {
                 ShortcutStore.find(context, path.removePrefix("__SC__:"))?.let {
-                    runWineExe(ShortcutStore.resolveExe(context, it.exe, it.components), it)
+                    val containerId = ShortcutStore.containerForLaunch(context, it)
+                    runWineExe(ShortcutStore.resolveExe(context, it.exe, it.components, containerId), it)
                 }
             } else {
                 runWineExe(path)
@@ -884,7 +885,10 @@ fun LauncherApp(
         }
     }
 
-    fun runShortcut(sc: Shortcut, anyway: Boolean = false) = runExeWithPermission(ShortcutStore.resolveExe(context, sc.exe, sc.components), sc, anyway)
+    fun runShortcut(sc: Shortcut, anyway: Boolean = false): Unit {
+        val containerId = ShortcutStore.containerForLaunch(context, sc)
+        runExeWithPermission(ShortcutStore.resolveExe(context, sc.exe, sc.components, containerId), sc, anyway)
+    }
 
     // adb / script: LAUNCH_SHORTCUT intent extra (debug builds). Waits for container setup + idle Wine.
     val shortcutReq = ShortcutRequests.pending.value
