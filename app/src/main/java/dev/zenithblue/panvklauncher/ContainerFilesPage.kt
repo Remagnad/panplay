@@ -2,6 +2,8 @@
 package dev.zenithblue.panvklauncher
 
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,6 +47,9 @@ fun ContainerFilesPage(
     var revision by remember { mutableIntStateOf(0) }
     var fileProfile by remember { mutableStateOf<ContainerProfile?>(null) }
     var storageAccess by remember { mutableStateOf(StorageAccess.granted(context)) }
+    val legacyPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        storageAccess = StorageAccess.granted(context)
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -77,7 +82,7 @@ fun ContainerFilesPage(
                 onBack = { fileProfile = null },
                 onRequestStorageAccess = {
                     StorageAccess.request(context) {
-                        report("Storage permission is not available on this Android version.")
+                        legacyPermissionLauncher.launch(StorageAccess.legacyPerms)
                     }
                 }
             )
