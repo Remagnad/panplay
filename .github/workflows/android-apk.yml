@@ -1,4 +1,4 @@
-name: Android APK
+name: Android APK + Tests
 
 on:
   push:
@@ -9,12 +9,18 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch or commit to build and test."
+        required: true
+        type: string
+        default: update/upstream-panplay-1.4.1
 
 permissions:
   contents: read
 
 concurrency:
-  group: android-apk-${{ github.ref }}
+  group: android-apk-${{ inputs.ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -31,6 +37,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Capture checked-out source revision
+        id: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Set up Java
         uses: actions/setup-java@v6
@@ -325,7 +337,7 @@ jobs:
         if: steps.signing.outputs.configured == 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: panplay-full-debug-${{ github.sha }}
+          name: panplay-full-debug-${{ steps.source.outputs.sha }}
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           compression-level: 0
