@@ -60,4 +60,7 @@
     <string name="end_logs">Сохранение логов</string>
     <string name="end_show_logs">Показать логи</string>
     <string name="end_logs_failed">Не удалось сохранить логи: %1$s</string>
+    <string name="menu_touch_input">Сенсорный ввод</string>
+    <string name="menu_touch_trackpad">Трекпад</string>
+    <string name="menu_touch_absolute">Абсолютный режим</string>
 </resources>

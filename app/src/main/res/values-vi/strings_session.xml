@@ -60,4 +60,7 @@
     <string name="end_logs">Đang lưu nhật ký</string>
     <string name="end_show_logs">Hiện nhật ký</string>
     <string name="end_logs_failed">Không thể lưu nhật ký: %1$s</string>
+    <string name="menu_touch_input">Nhập bằng cảm ứng</string>
+    <string name="menu_touch_trackpad">Bàn di chuột</string>
+    <string name="menu_touch_absolute">Tuyệt đối</string>
 </resources>

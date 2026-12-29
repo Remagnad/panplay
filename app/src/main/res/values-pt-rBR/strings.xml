@@ -2,4 +2,9 @@
 <!-- Translated by a machine. The comments for each text are in res/values. -->
 <resources>
     <string name="notice_notifications_blocked">As notificações do PanPlay estão bloqueadas. Os downloads funcionam, mas você não pode vê-los fora do app.</string>
+    <string name="container_default">Contêiner padrão</string>
+    <string name="container_not_found">Contêiner não encontrado</string>
+    <string name="container_last_cannot_delete">O último contêiner não pode ser excluído</string>
+    <string name="container_delete_failed">Não foi possível remover os arquivos do contêiner</string>
+    <string name="container_deleted">%1$s foi excluído</string>
 </resources>

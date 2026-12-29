@@ -162,7 +162,7 @@ object ContentManager {
             versionName = "26.2.4-1",
             noteId = R.string.component_zink_about,
             asset = "components/Mesa-Zink-26.2.4-1.wcp",
-            unpacked = 19_701_760
+            unpacked = 19_697_664
         ),
         // Performance overlay (scripts/build-mangohud.sh); enabled and configured on the MangoHud page (MangoHudSettings).
         CatalogEntry(

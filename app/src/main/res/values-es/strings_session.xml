@@ -60,4 +60,7 @@
     <string name="end_logs">Guardando registros</string>
     <string name="end_show_logs">Mostrar registros</string>
     <string name="end_logs_failed">No se pudieron guardar los registros: %1$s</string>
+    <string name="menu_touch_input">Entrada táctil</string>
+    <string name="menu_touch_trackpad">Panel táctil</string>
+    <string name="menu_touch_absolute">Absoluto</string>
 </resources>

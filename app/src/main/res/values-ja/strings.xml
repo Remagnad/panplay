@@ -2,4 +2,9 @@
 <!-- Translated by a machine. The comments for each text are in res/values. -->
 <resources>
     <string name="notice_notifications_blocked">PanPlayの通知がブロックされています。ダウンロードは動作しますが、アプリ外では確認できません。</string>
+    <string name="container_default">既定のコンテナ</string>
+    <string name="container_not_found">コンテナが見つかりません</string>
+    <string name="container_last_cannot_delete">最後のコンテナは削除できません</string>
+    <string name="container_delete_failed">コンテナのファイルを削除できませんでした</string>
+    <string name="container_deleted">%1$s を削除しました</string>
 </resources>

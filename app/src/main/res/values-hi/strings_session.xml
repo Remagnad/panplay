@@ -60,4 +60,7 @@
     <string name="end_logs">लॉग्स सेव हो रहे हैं</string>
     <string name="end_show_logs">लॉग्स दिखाएं</string>
     <string name="end_logs_failed">लॉग्स सेव नहीं हो सके: %1$s</string>
+    <string name="menu_touch_input">स्पर्श इनपुट</string>
+    <string name="menu_touch_trackpad">ट्रैकपैड</string>
+    <string name="menu_touch_absolute">निरपेक्ष मोड</string>
 </resources>

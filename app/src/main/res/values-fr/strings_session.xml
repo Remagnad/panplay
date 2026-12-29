@@ -60,4 +60,7 @@
     <string name="end_logs">Enregistrement des journaux</string>
     <string name="end_show_logs">Afficher les journaux</string>
     <string name="end_logs_failed">Les journaux n\'ont pas pu être enregistrés : %1$s</string>
+    <string name="menu_touch_input">Entrée tactile</string>
+    <string name="menu_touch_trackpad">Pavé tactile</string>
+    <string name="menu_touch_absolute">Absolu</string>
 </resources>

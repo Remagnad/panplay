@@ -2,4 +2,9 @@
 <!-- Translated by a machine. The comments for each text are in res/values. -->
 <resources>
     <string name="notice_notifications_blocked">Уведомления PanPlay заблокированы. Загрузки работают, но вне приложения они не видны.</string>
+    <string name="container_default">Контейнер по умолчанию</string>
+    <string name="container_not_found">Контейнер не найден</string>
+    <string name="container_last_cannot_delete">Нельзя удалить последний контейнер</string>
+    <string name="container_delete_failed">Не удалось удалить файлы контейнера</string>
+    <string name="container_deleted">Удалено: %1$s</string>
 </resources>

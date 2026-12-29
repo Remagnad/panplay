@@ -60,4 +60,7 @@
     <string name="end_logs">Günlükler kaydediliyor</string>
     <string name="end_show_logs">Günlükleri göster</string>
     <string name="end_logs_failed">Günlükler kaydedilemedi: %1$s</string>
+    <string name="menu_touch_input">Dokunmatik giriş</string>
+    <string name="menu_touch_trackpad">Dokunmatik yüzey</string>
+    <string name="menu_touch_absolute">Mutlak</string>
 </resources>

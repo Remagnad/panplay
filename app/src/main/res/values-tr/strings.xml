@@ -2,4 +2,9 @@
 <!-- Translated by a machine. The comments for each text are in res/values. -->
 <resources>
     <string name="notice_notifications_blocked">PanPlay bildirimleri engellenmiş. İndirmeler çalışır, ancak bunları uygulama dışında göremezsiniz.</string>
+    <string name="container_default">Varsayılan kapsayıcı</string>
+    <string name="container_not_found">Kapsayıcı bulunamadı</string>
+    <string name="container_last_cannot_delete">Son kapsayıcı silinemez</string>
+    <string name="container_delete_failed">Kapsayıcı dosyaları kaldırılamadı</string>
+    <string name="container_deleted">%1$s silindi</string>
 </resources>

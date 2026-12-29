@@ -2,4 +2,9 @@
 <!-- Translated by a machine. The comments for each text are in res/values. -->
 <resources>
     <string name="notice_notifications_blocked">PanPlay 的通知已被屏蔽。下载可正常进行，但在应用外无法看到。</string>
+    <string name="container_default">默认容器</string>
+    <string name="container_not_found">未找到容器</string>
+    <string name="container_last_cannot_delete">不能删除最后一个容器</string>
+    <string name="container_delete_failed">无法删除容器文件</string>
+    <string name="container_deleted">已删除 %1$s</string>
 </resources>

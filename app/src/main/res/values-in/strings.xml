@@ -2,4 +2,9 @@
 <!-- Translated by a machine. The comments for each text are in res/values. -->
 <resources>
     <string name="notice_notifications_blocked">Notifikasi PanPlay diblokir. Unduhan tetap berjalan, tetapi Anda tidak dapat melihatnya di luar aplikasi.</string>
+    <string name="container_default">Kontainer bawaan</string>
+    <string name="container_not_found">Kontainer tidak ditemukan</string>
+    <string name="container_last_cannot_delete">Kontainer terakhir tidak dapat dihapus</string>
+    <string name="container_delete_failed">Gagal menghapus file kontainer</string>
+    <string name="container_deleted">%1$s dihapus</string>
 </resources>

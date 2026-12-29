@@ -2,4 +2,9 @@
 <!-- Translated by a machine. The comments for each text are in res/values. -->
 <resources>
     <string name="notice_notifications_blocked">إشعارات PanPlay محظورة. تعمل التنزيلات، لكن لا يمكنك رؤيتها خارج التطبيق.</string>
+    <string name="container_default">الحاوية الافتراضية</string>
+    <string name="container_not_found">لم يتم العثور على الحاوية</string>
+    <string name="container_last_cannot_delete">لا يمكن حذف الحاوية الأخيرة</string>
+    <string name="container_delete_failed">تعذرت إزالة ملفات الحاوية</string>
+    <string name="container_deleted">تم حذف %1$s</string>
 </resources>

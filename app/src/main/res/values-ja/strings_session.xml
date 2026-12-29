@@ -60,4 +60,7 @@
     <string name="end_logs">ログを保存中</string>
     <string name="end_show_logs">ログを表示</string>
     <string name="end_logs_failed">ログを保存できませんでした：%1$s</string>
+    <string name="menu_touch_input">タッチ入力</string>
+    <string name="menu_touch_trackpad">トラックパッド</string>
+    <string name="menu_touch_absolute">絶対座標</string>
 </resources>

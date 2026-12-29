@@ -60,4 +60,7 @@
     <string name="end_logs">Menyimpan log</string>
     <string name="end_show_logs">Tampilkan log</string>
     <string name="end_logs_failed">Log tidak dapat disimpan: %1$s</string>
+    <string name="menu_touch_input">Input sentuh</string>
+    <string name="menu_touch_trackpad">Trackpad</string>
+    <string name="menu_touch_absolute">Absolut</string>
 </resources>

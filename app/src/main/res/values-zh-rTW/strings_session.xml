@@ -60,4 +60,7 @@
     <string name="end_logs">正在儲存日誌</string>
     <string name="end_show_logs">顯示日誌</string>
     <string name="end_logs_failed">無法儲存日誌：%1$s</string>
+    <string name="menu_touch_input">觸控輸入</string>
+    <string name="menu_touch_trackpad">觸控板</string>
+    <string name="menu_touch_absolute">絕對模式</string>
 </resources>

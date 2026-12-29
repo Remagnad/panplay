@@ -60,4 +60,7 @@
     <string name="end_logs">Salvando logs</string>
     <string name="end_show_logs">Mostrar logs</string>
     <string name="end_logs_failed">Não foi possível salvar os logs: %1$s</string>
+    <string name="menu_touch_input">Entrada por toque</string>
+    <string name="menu_touch_trackpad">Trackpad</string>
+    <string name="menu_touch_absolute">Absoluto</string>
 </resources>

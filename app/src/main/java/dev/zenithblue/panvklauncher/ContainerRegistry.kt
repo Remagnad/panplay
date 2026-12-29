@@ -17,7 +17,6 @@ object ContainerRegistry {
     private const val KEY_ACTIVE = "active"
     private const val KEY_MIGRATED = "legacy-migrated"
     private const val DEFAULT_ID = "default"
-    private const val DEFAULT_NAME = "default container"
     private val lock = Any()
     // Per-thread scope used while a game launches in its assigned prefix. It never changes the user's global selection.
     private val scopedActiveId = ThreadLocal<String?>()
@@ -50,7 +49,7 @@ object ContainerRegistry {
                 if (!defaultDir.mkdirs()) throw IOException("Could not create default container directory")
             }
             if (profiles.none { it.id == DEFAULT_ID }) {
-                profiles = profiles + ContainerProfile(DEFAULT_ID, DEFAULT_NAME)
+                profiles = profiles + ContainerProfile(DEFAULT_ID, DEFAULT_ID)
             }
             prefs.edit()
                 .putString(KEY_PROFILES, encode(profiles))
@@ -75,6 +74,11 @@ object ContainerRegistry {
         ensure(context)
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return readProfiles(prefs.getString(KEY_PROFILES, null))
+            .map { profile ->
+                if (profile.id == DEFAULT_ID && isDefaultLabel(context, profile)) {
+                    profile.copy(name = localized(context, R.string.container_default))
+                } else profile
+            }
             .sortedWith(compareBy<ContainerProfile>({ it.id != DEFAULT_ID }, { it.name.lowercase() }))
     }
 
@@ -128,7 +132,12 @@ object ContainerRegistry {
         synchronized(lock) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val profiles = readProfiles(prefs.getString(KEY_PROFILES, null))
-            require(profiles.none { it.name.equals(clean, ignoreCase = true) }) {
+            val visibleProfiles = profiles.map { profile ->
+                if (profile.id == DEFAULT_ID && isDefaultLabel(context, profile)) {
+                    profile.copy(name = localized(context, R.string.container_default))
+                } else profile
+            }
+            require(visibleProfiles.none { it.name.equals(clean, ignoreCase = true) }) {
                 "A container with this name already exists"
             }
             val profile = ContainerProfile(UUID.randomUUID().toString().replace("-", ""), clean)
@@ -158,16 +167,26 @@ object ContainerRegistry {
         synchronized(lock) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val profiles = readProfiles(prefs.getString(KEY_PROFILES, null))
-            val target = profiles.firstOrNull { it.id == id } ?: return "Container not found"
-            if (profiles.size <= 1) return "The last container cannot be deleted"
+            val target = profiles.firstOrNull { it.id == id } ?: return localized(context, R.string.container_not_found)
+            if (profiles.size <= 1) return localized(context, R.string.container_last_cannot_delete)
             val dir = File(File(context.filesDir, "wine-profiles"), id)
-            if (dir.exists() && !deleteTree(dir)) return "Could not remove container files"
+            if (dir.exists() && !deleteTree(dir)) return localized(context, R.string.container_delete_failed)
             val remaining = profiles.filterNot { it.id == id }
             saveProfiles(prefs, remaining)
             if (prefs.getString(KEY_ACTIVE, null) == id) {
                 prefs.edit().putString(KEY_ACTIVE, remaining.first().id).apply()
             }
-            return "Deleted ${target.name}"
+            return localized(context, R.string.container_deleted, target.name)
+        }
+    }
+
+    private fun isDefaultLabel(context: Context, profile: ContainerProfile): Boolean =
+        profile.name == DEFAULT_ID || profile.name == context.getString(R.string.container_default_legacy)
+
+    private fun localized(context: Context, id: Int, vararg args: Any): String {
+        val translated = Lang.s(id, *args)
+        return translated.ifEmpty {
+            if (args.isEmpty()) context.getString(id) else context.getString(id, *args)
         }
     }
 

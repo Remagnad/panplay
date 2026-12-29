@@ -60,4 +60,7 @@
     <string name="end_logs">Protokolle werden gespeichert</string>
     <string name="end_show_logs">Protokolle anzeigen</string>
     <string name="end_logs_failed">Die Protokolle konnten nicht gespeichert werden: %1$s</string>
+    <string name="menu_touch_input">Touch-Eingabe</string>
+    <string name="menu_touch_trackpad">Trackpad</string>
+    <string name="menu_touch_absolute">Absolut</string>
 </resources>

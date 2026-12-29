@@ -2,4 +2,9 @@
 <!-- Translated by a machine. The comments for each text are in res/values. -->
 <resources>
     <string name="notice_notifications_blocked">PanPlay 的通知已封鎖。下載仍會進行，但你無法在應用程式外看到。</string>
+    <string name="container_default">預設容器</string>
+    <string name="container_not_found">找不到容器</string>
+    <string name="container_last_cannot_delete">無法刪除最後一個容器</string>
+    <string name="container_delete_failed">無法移除容器檔案</string>
+    <string name="container_deleted">已刪除 %1$s</string>
 </resources>

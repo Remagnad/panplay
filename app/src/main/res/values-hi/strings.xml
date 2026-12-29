@@ -2,4 +2,9 @@
 <!-- Translated by a machine. The comments for each text are in res/values. -->
 <resources>
     <string name="notice_notifications_blocked">PanPlay के नोटिफ़िकेशन ब्लॉक हैं। डाउनलोड काम करते हैं, लेकिन आप उन्हें ऐप के बाहर नहीं देख सकते।</string>
+    <string name="container_default">डिफ़ॉल्ट कंटेनर</string>
+    <string name="container_not_found">कंटेनर नहीं मिला</string>
+    <string name="container_last_cannot_delete">आख़िरी कंटेनर नहीं मिटाया जा सकता</string>
+    <string name="container_delete_failed">कंटेनर की फ़ाइलें नहीं हटाई जा सकीं</string>
+    <string name="container_deleted">%1$s हटाया गया</string>
 </resources>

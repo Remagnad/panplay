@@ -4,4 +4,11 @@
     <!-- Card on the Downloads page, with the button common_allow beside it. -->
     <string name="notice_notifications_blocked">Notifications of PanPlay are blocked. Downloads work, but you cannot see them outside the app.</string>
     <color name="ic_launcher_background">#534AB7</color>
+    <string name="container_default">Default container</string>
+    <string name="container_not_found">Container not found</string>
+    <string name="container_last_cannot_delete">The last container cannot be deleted</string>
+    <string name="container_delete_failed">Could not remove container files</string>
+    <string name="container_deleted">Deleted %1$s</string>
+    <!-- Backward-compatible marker for the default profile name stored by older releases. -->
+    <string name="container_default_legacy" translatable="false">default container</string>
 </resources>

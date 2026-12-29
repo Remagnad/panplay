@@ -60,4 +60,7 @@
     <string name="end_logs">جارٍ حفظ السجلات</string>
     <string name="end_show_logs">عرض السجلات</string>
     <string name="end_logs_failed">تعذّر حفظ السجلات: %1$s</string>
+    <string name="menu_touch_input">إدخال باللمس</string>
+    <string name="menu_touch_trackpad">لوحة اللمس</string>
+    <string name="menu_touch_absolute">وضع مطلق</string>
 </resources>

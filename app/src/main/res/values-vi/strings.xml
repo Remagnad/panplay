@@ -2,4 +2,9 @@
 <!-- Translated by a machine. The comments for each text are in res/values. -->
 <resources>
     <string name="notice_notifications_blocked">Thông báo của PanPlay đang bị chặn. Quá trình tải xuống vẫn hoạt động, nhưng bạn không thể thấy chúng bên ngoài ứng dụng.</string>
+    <string name="container_default">Container mặc định</string>
+    <string name="container_not_found">Không tìm thấy container</string>
+    <string name="container_last_cannot_delete">Không thể xóa container cuối cùng</string>
+    <string name="container_delete_failed">Không thể xóa tệp container</string>
+    <string name="container_deleted">Đã xóa %1$s</string>
 </resources>
