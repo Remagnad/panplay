@@ -7,7 +7,7 @@ ROOT=$(CDPATH= cd -- "$HERE/.." && pwd)
 . "$HERE/components.env"
 
 API=29
-NDK=${ANDROID_NDK_ROOT:-${ANDROID_HOME:-/opt/android-sdk\}/ndk/$AUDIO_NDK_VER\}
+NDK=${ANDROID_NDK_ROOT:-${ANDROID_HOME:-/opt/android-sdk}/ndk/$AUDIO_NDK_VER}
 WORK=$ROOT/.ci/build/libdrm
 OUT=$ROOT/.ci/build/android-deps
 LIBDRM_TAG=libdrm-2.4.125
@@ -89,7 +89,7 @@ PKG_CONFIG_LIBDIR=/nonexistent PKG_CONFIG_PATH= \
             exit 1
         }
 
-ninja -C "$BDIR" -j"${JOBS:-2\}" install >"$WORK/ninja-install.log" 2>&1 || {
+ninja -C "$BDIR" -j"${JOBS:-2}" install >"$WORK/ninja-install.log" 2>&1 || {
     tail -n 40 "$WORK/ninja-install.log" >&2
     exit 1
 }
