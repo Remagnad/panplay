@@ -44,6 +44,8 @@ cat > "$P/profile.json" <<EOF
   ]
 }
 EOF
-wcp=${OUT_WCP:-/var/tmp/panvk/components}/box64-$BOX64_VERSION.wcp
+WCP_OUT=${OUT_WCP:-/var/tmp/panvk/components}
+mkdir -p "$WCP_OUT"
+wcp=$WCP_OUT/box64-$BOX64_VERSION.wcp
 tar -C "$P" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - . | zstd -19 -T0 -q -f -o "$wcp"
 sha256sum "$wcp" | tee "$wcp.sha256"

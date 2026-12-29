@@ -19,7 +19,7 @@ FEX 2611.1 (libarm64ecfex.dll, libwow64fex.dll)
 Box64 WowBox64 (Box64 component, wowbox64.dll, optional 32-bit emulator per game)
   License: MIT. Source: https://github.com/ptitSeb/box64 tag v0.4.5-2 (76a690cf67ccdfd45900751873d972954001b12c, 2026-12-03).
   Built with llvm-mingw 20260922 (https://github.com/mstorsjo/llvm-mingw) by scripts/build-box64-wow64.sh.
-  sha256 ec9df3dfb27fda1ca70bf8e9475f368b79ca12a10c7b81308e9154a8add494b7
+  The generated WCP sha256 is pinned in app/bundled-components.json by the build workflow.
 
 DXVK 3.1.1 (+ clear-before-external-rendering, panplay-stats and d3d11-desc1-forced-sample-count patches), ARM64EC + i686
   License: Zlib. Source: https://github.com/doitsujin/dxvk tag v3.1.1 (b1a1c99ab52b687cf950d62c88bc2fa316b41663)
@@ -58,7 +58,7 @@ assets/deps/x86)
   Unmodified files from the Microsoft Visual C++ Redistributable, for games that need them and do not bring their own.
 
 Built-in D3D12 tests (assets/builtin, extracted to files/games/builtin; sources, patches and build scripts in the
-PanVK repository under apps/panvk-launcher/tests/dx12)
+PanPlay repository under tests/dx12)
 
 D3D12 Multithreading sample (d3d12-multithreading-x86_64.exe, d3d12-multithreading-arm64ec.exe, SquidRoom.bin,
 shaders_VSMain.cso, shaders_PSMain.cso)

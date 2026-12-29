@@ -5,10 +5,16 @@ on:
     branches:
       - main
       - "fix/**"
+      - "update/**"
   pull_request:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      panvk_so_url:
+        description: "URL of the unpublished PanVK .so matching bundled-driver.json"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -22,7 +28,6 @@ jobs:
     name: Build full PanPlay APK
     runs-on: ubuntu-24.04
     timeout-minutes: 360
-
     env:
       COMPONENTS_DIR: ${{ github.workspace }}/.ci/components
       BUILD_DIR: ${{ github.workspace }}/.ci/build
@@ -59,17 +64,18 @@ jobs:
           done
           if [ "$present" -eq 0 ]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Persistent APK signing key is not configured. The build and tests will run, but no installable APK artifact will be published."
+            echo "::warning::Persistent APK signing key is not configured; the build can run, but no installable APK will be published."
             exit 0
           fi
           if [ "$present" -ne "${#names[@]}" ]; then
-            echo "::error::Configure all four PANPLAY_DEBUG_KEYSTORE_* / PANPLAY_DEBUG_KEY_* secrets together."
+            echo "::error::Configure all four PANPLAY_DEBUG_KEY_* secrets together."
             exit 1
           fi
           KEYSTORE="$HOME/.android/panplay-debug.p12"
           mkdir -p "$HOME/.android"
           printf '%s' "$PANPLAY_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
-          keytool -list -keystore "$KEYSTORE" -storepass "$PANPLAY_DEBUG_KEYSTORE_PASSWORD" -alias "$PANPLAY_DEBUG_KEY_ALIAS" >/dev/null
+          keytool -list -storetype PKCS12 -keystore "$KEYSTORE" \
+            -storepass "$PANPLAY_DEBUG_KEYSTORE_PASSWORD" -alias "$PANPLAY_DEBUG_KEY_ALIAS" >/dev/null
           {
             echo "PANPLAY_KEYSTORE_FILE=$KEYSTORE"
             echo "PANPLAY_KEYSTORE_PASSWORD=$PANPLAY_DEBUG_KEYSTORE_PASSWORD"
@@ -77,14 +83,47 @@ jobs:
             echo "PANPLAY_KEY_PASSWORD=$PANPLAY_DEBUG_KEY_PASSWORD"
           } >> "$GITHUB_ENV"
           echo "configured=true" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve pinned PanVK driver binary
+        id: driver
+        env:
+          PANVK_SO_URL: ${{ github.event.inputs.panvk_so_url || secrets.PANVK_SO_URL }}
+        run: |
+          set -euo pipefail
+          read -r published expected_sha < <(python3 -c '
+          import json
+          release = json.load(open("app/src/main/assets/bundled-driver.json"))["release"]
+          print(str(release.get("published", False)).lower(), release["sha256"])
+          ')
+          if [ "$published" = "true" ]; then
+            echo "PANVK_SO_PATH=" >> "$GITHUB_ENV"
+            echo "Driver is published; Gradle will fetch the pinned release asset."
+            exit 0
+          fi
+          if [ -z "$PANVK_SO_URL" ]; then
+            echo "::error::bundled-driver.json has published=false. Set repository secret PANVK_SO_URL or workflow_dispatch input panvk_so_url to the matching driver .so."
+            exit 1
+          fi
+          mkdir -p "$BUILD_DIR/panvk"
+          DRIVER_SO="$BUILD_DIR/panvk/libvulkan_panfrost.so"
+          curl --fail --location --retry 3 --retry-all-errors --output "$DRIVER_SO.part" "$PANVK_SO_URL"
+          printf '%s  %s\n' "$expected_sha" "$DRIVER_SO.part" | sha256sum -c -
+          mv "$DRIVER_SO.part" "$DRIVER_SO"
+          echo "PANVK_SO_PATH=$DRIVER_SO" >> "$GITHUB_ENV"
+          echo "OK driver matches bundled-driver.json ($expected_sha)"
+
+      - name: Validate component manifest and build pins
+        run: python3 scripts/check-components.py validate
+
       - name: Install Android and cross-build dependencies
         run: |
+          set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y \
             build-essential autoconf automake libtool gettext pkg-config \
-            cmake ninja-build meson glslang-tools bison flex nasm yasm \
+            cmake ninja-build glslang-tools bison flex nasm yasm \
             git curl wget ca-certificates unzip zip tar xz-utils zstd \
-            python3 python3-pip python3-yaml python3-mako python3-venv \
+            python3 python3-pip python3-venv \
             libffi-dev libcap-dev libdbus-1-dev libglib2.0-dev \
             libxml2-dev libssl-dev libzstd-dev liblz4-dev \
             libncurses-dev libedit-dev libcurl4-openssl-dev \
@@ -98,14 +137,20 @@ jobs:
             "ndk;29.0.14206865" \
             "cmake;3.22.1"
           yes | sdkmanager --licenses
+          mkdir -p "$BUILD_DIR"
+          python3 -m venv "$BUILD_DIR/build-tools"
+          "$BUILD_DIR/build-tools/bin/pip" install --disable-pip-version-check --no-input \
+            "meson==1.4.2" "packaging==24.2" "Mako==1.3.10" "PyYAML==6.0.2"
+          echo "$BUILD_DIR/build-tools/bin" >> "$GITHUB_PATH"
+          "$BUILD_DIR/build-tools/bin/meson" --version
 
       - name: Restore pinned component cache
         uses: actions/cache@v4
         with:
           path: |
-            ${{ github.workspace }}/.ci/components
-            app/src/main/assets/deps/wow64
-          key: panplay-components-${{ runner.os }}-${{ hashFiles('scripts/components.env', 'app/bundled-components.json', 'scripts/*.sh', 'runtimes/**', 'meson/**') }}
+            .ci/components
+            app/src/main/assets/deps/wow64/wowbox64.dll
+          key: panplay-components-${{ runner.os }}-${{ hashFiles('scripts/components.env', 'app/bundled-components.json', 'scripts/*.sh', 'scripts/*.py', 'runtimes/**') }}
           restore-keys: |
             panplay-components-${{ runner.os }}-
 
@@ -116,210 +161,125 @@ jobs:
 
       - name: Build FEX ARM64EC and WOW64
         run: |
-          expected="$(python3 -c 'import json; print(next(c["sha256"] for c in json.load(open("app/bundled-components.json"))["components"] if c["file"] == "fexcore-2609.1.wcp"))')"
-          if ! printf '%s  %s\n' "$expected" "$COMPONENTS_DIR/fexcore-2609.1.wcp" | sha256sum -c --status 2>/dev/null; then
-            OUT="$COMPONENTS_DIR" WORK="$BUILD_DIR" JOBS="$BUILD_JOBS" sh scripts/build-fex-windows.sh
+          if python3 scripts/check-components.py check-build scripts/build-fex-windows.sh "$COMPONENTS_DIR"; then
+            echo "Using checksum-verified FEX WCP from cache"
           else
-            echo "Using cached, checksum-verified FEX WCP"
+            OUT="$COMPONENTS_DIR" WORK="$BUILD_DIR/components-build" JOBS="$BUILD_JOBS" \
+              sh scripts/build-fex-windows.sh
           fi
 
       - name: Build DXVK and VKD3D-Proton
         run: |
-          python3 - "$COMPONENTS_DIR" <<'PY'
-          import hashlib, json, pathlib, subprocess, sys, os
-          def digest(path):
-              h = hashlib.sha256()
-              with path.open("rb") as f:
-                  for block in iter(lambda: f.read(1024 * 1024), b""):
-                      h.update(block)
-              return h.hexdigest()
-          out = pathlib.Path(sys.argv[1])
-          manifest = json.load(open("app/bundled-components.json"))
-          files = {c["file"]: c["sha256"] for c in manifest["components"]}
-          names = ["dxvk-3.1.1-4-arm64ec.wcp", "vkd3d-3.0.1-452-g22307558.wcp"]
-          valid = all((out / n).is_file() and digest(out / n) == files[n] for n in names)
-          if valid:
-              print("Using cached, checksum-verified DXVK and VKD3D WCPs")
-          else:
-              subprocess.run(["sh", "scripts/build-dxvk.sh"], check=True, env={**os.environ, "OUT": str(out), "WORK": str(pathlib.Path(os.environ["BUILD_DIR"])), "JOBS": "2"})
-          PY
+          if python3 scripts/check-components.py check-build scripts/build-dxvk.sh "$COMPONENTS_DIR"; then
+            echo "Using checksum-verified DXVK and VKD3D WCPs from cache"
+          else
+            OUT="$COMPONENTS_DIR" WORK="$BUILD_DIR/components-build" JOBS="$BUILD_JOBS" \
+              sh scripts/build-dxvk.sh
+          fi
 
       - name: Build Box64 WOW64 support
         run: |
-          # Box64's PE/WCP output is rebuilt from pinned source and toolchain.
-          # Its archive hash can vary between identical CI builds, so pin the
-          # exact generated bytes into the build-local manifest below.
           OUT="$GITHUB_WORKSPACE/app/src/main/assets/deps/wow64" \
-          OUT_WCP="$COMPONENTS_DIR" WORK="$BUILD_DIR" JOBS="$BUILD_JOBS" \
+          OUT_WCP="$COMPONENTS_DIR" WORK="$BUILD_DIR/components-build" JOBS="$BUILD_JOBS" \
             sh scripts/build-box64-wow64.sh
 
       - name: Build PulseAudio and ALSA Android components
         run: |
-          python3 - "$COMPONENTS_DIR" <<'PY'
-          import hashlib, json, os, pathlib, subprocess, sys
-          def digest(path):
-              h = hashlib.sha256()
-              with path.open("rb") as f:
-                  for block in iter(lambda: f.read(1024 * 1024), b""):
-                      h.update(block)
-              return h.hexdigest()
-          out = pathlib.Path(sys.argv[1])
-          manifest = json.load(open("app/bundled-components.json"))
-          files = {c["file"]: c["sha256"] for c in manifest["components"]}
-          names = ["PulseAudio-17.0-2.wcp", "ALSA-1.2.16.1-2.wcp"]
-          valid = all((out / n).is_file() and digest(out / n) == files[n] for n in names)
-          if valid:
-              print("Using cached, checksum-verified audio WCPs")
-          else:
-              env = {**os.environ, "OUT": str(out), "WORK": str(pathlib.Path(os.environ["BUILD_DIR"])/"audio"),
-                     "JOBS": "2", "NDK": str(pathlib.Path(os.environ["ANDROID_HOME"])/"ndk/29.0.14206865")}
-              subprocess.run(["sh", "scripts/build-audio.sh"], check=True, env=env)
-          PY
+          if python3 scripts/check-components.py check-build scripts/build-audio.sh "$COMPONENTS_DIR"; then
+            echo "Using checksum-verified audio WCPs from cache"
+          else
+            OUT="$COMPONENTS_DIR" WORK="$BUILD_DIR/audio" JOBS="$BUILD_JOBS" \
+              NDK="$ANDROID_HOME/ndk/29.0.14206865" sh scripts/build-audio.sh
+          fi
 
       - name: Build Mesa Zink OpenGL component
         run: |
-          # Ubuntu 24.04 ships Meson 1.3.2; Mesa 26.2.4 requires >= 1.4.0.
-          # Isolate the pinned build tool from the distro-managed Meson (PEP 668).
-          python3 -m venv "$BUILD_DIR/meson-venv"
-          "$BUILD_DIR/meson-venv/bin/pip" install --disable-pip-version-check --no-input "meson==1.4.2" "packaging==24.2" "Mako==1.3.10" "PyYAML==6.0.2"
-          export PATH="$BUILD_DIR/meson-venv/bin:$PATH"
-          meson --version
-          "$BUILD_DIR/meson-venv/bin/python" -c 'import mako, packaging.version, yaml; print("Python Mako:", mako.__version__); print("Python packaging:", packaging.version.__version__ if hasattr(packaging.version, "__version__") else "available"); print("Python PyYAML:", yaml.__version__)'
           NDK="$ANDROID_HOME/ndk/29.0.14206865"
-          WCP="$COMPONENTS_DIR/Mesa-Zink-26.2.4-1.wcp"
-          WCP_SHA="$WCP.sha256"
-          cached=false
-          if [ -s "$WCP" ] && [ -s "$WCP_SHA" ]; then
-            expected="$(awk '{print $1}' "$WCP_SHA")"
-            actual="$(sha256sum "$WCP" | awk '{print $1}')"
-            [ "$expected" = "$actual" ] && cached=true
-          fi
-          if [ "$cached" != true ]; then
-            sh scripts/build-android-deps.sh --api 29 --ndk "$NDK" --out "$BUILD_DIR/android-deps"
+          if ! python3 scripts/check-components.py check-build scripts/build-mesa-zink.sh "$COMPONENTS_DIR"; then
+            sh scripts/build-android-deps.sh \
+              --api 29 --ndk "$NDK" \
+              --work "$BUILD_DIR/libdrm" --out "$BUILD_DIR/android-deps"
             OUT="$COMPONENTS_DIR" WORK="$BUILD_DIR/mesa-zink" JOBS="$BUILD_JOBS" \
-            NDK="$NDK" DRM_PCDIR="$BUILD_DIR/android-deps/lib/pkgconfig" \
+              NDK="$NDK" DRM_PCDIR="$BUILD_DIR/android-deps/lib/pkgconfig" \
               sh scripts/build-mesa-zink.sh
           else
-            echo "Using cached, checksum-verified Mesa Zink WCP"
+            echo "Using checksum-verified Mesa Zink WCP from cache"
           fi
-          test -s "$WCP"
-          zstd -dc "$WCP" | tar -tf - > "$BUILD_DIR/mesa-zink-contents.txt"
-          for entry in ./lib/libEGL.so.1 ./lib/libGLESv2.so.2 ./lib/libGLESv1_CM.so.1 ./lib/dri/zink_dri.so; do
-            grep -Fxq "$entry" "$BUILD_DIR/mesa-zink-contents.txt" || {
-              echo "Mesa Zink WCP is missing $entry" >&2
-              exit 1
-            }
-          done
-          echo "Verified Mesa Zink EGL/GLES and Zink driver inside WCP"
+          python3 scripts/check-components.py check-build scripts/build-mesa-zink.sh "$COMPONENTS_DIR"
 
       - name: Build MangoHud Vulkan overlay
         run: |
-          # Reuse the pinned Meson/Python environment created for Mesa Zink.
-          export PATH="$BUILD_DIR/meson-venv/bin:$PATH"
-          WCP="$COMPONENTS_DIR/MangoHud-0.8.4-1.wcp"
-          WCP_SHA="$WCP.sha256"
-          cached=false
-          if [ -s "$WCP" ] && [ -s "$WCP_SHA" ]; then
-            expected="$(awk '{print $1}' "$WCP_SHA")"
-            actual="$(sha256sum "$WCP" | awk '{print $1}')"
-            [ "$expected" = "$actual" ] && cached=true
-          fi
-          if [ "$cached" != true ]; then
-            OUT="$COMPONENTS_DIR" WORK="$BUILD_DIR/mangohud" JOBS="$BUILD_JOBS" \
-            NDK="$ANDROID_HOME/ndk/29.0.14206865" \
-              sh scripts/build-mangohud.sh
+          if python3 scripts/check-components.py check-build scripts/build-mangohud.sh "$COMPONENTS_DIR"; then
+            echo "Using checksum-verified MangoHud WCP from cache"
           else
-            echo "Using cached, checksum-verified MangoHud WCP"
+            OUT="$COMPONENTS_DIR" WORK="$BUILD_DIR/mangohud" JOBS="$BUILD_JOBS" \
+              NDK="$ANDROID_HOME/ndk/29.0.14206865" sh scripts/build-mangohud.sh
           fi
-          test -s "$WCP"
-          zstd -dc "$WCP" | tar -tf - > "$BUILD_DIR/mangohud-contents.txt"
-          grep -Fxq "./lib/libMangoHud.so" "$BUILD_DIR/mangohud-contents.txt" || {
-            echo "MangoHud WCP is missing ./lib/libMangoHud.so" >&2
-            exit 1
-          }
-          echo "Verified MangoHud Vulkan overlay library inside WCP"
 
       - name: Pin generated component checksums
+        run: python3 scripts/check-components.py pin-generated "$COMPONENTS_DIR"
+
+      - name: Verify all component archives and Box64 payload
         run: |
+          python3 scripts/check-components.py verify "$COMPONENTS_DIR" \
+            --wow64-dll app/src/main/assets/deps/wow64/wowbox64.dll
           python3 - "$COMPONENTS_DIR" <<'PY'
-          import hashlib, json, pathlib, sys
-          manifest_path = pathlib.Path("app/bundled-components.json")
-          manifest = json.loads(manifest_path.read_text())
-          generated = [
-              "box64-0.4.5-2f47bdf.wcp",
-              "Mesa-Zink-26.2.4-1.wcp",
-              "MangoHud-0.8.4-1.wcp",
-          ]
-          for name in generated:
-              component = next(c for c in manifest["components"] if c["file"] == name)
-              path = pathlib.Path(sys.argv[1]) / name
-              if not path.is_file():
-                  raise SystemExit(f"Missing generated component WCP: {path}")
-              component["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
-              print(f"Pinned generated {name} sha256: {component['sha256']}")
-          manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+          import json, pathlib, subprocess, sys, tarfile
+          root = pathlib.Path(sys.argv[1])
+          components = json.load(open("app/bundled-components.json"))["components"]
+          def inspect(name, required):
+              path = root / name
+              proc = subprocess.Popen(["zstd", "-dc", str(path)], stdout=subprocess.PIPE)
+              try:
+                  with tarfile.open(fileobj=proc.stdout, mode="r|") as archive:
+                      entries = {member.name.removeprefix("./") for member in archive}
+              finally:
+                  proc.stdout.close()
+              code = proc.wait()
+              if code:
+                  raise SystemExit(f"zstd failed while reading {name}: {code}")
+              missing = sorted(set(required) - entries)
+              if missing:
+                  raise SystemExit(f"{name} is missing: {', '.join(missing)}")
+              print(f"OK archive layout {name}")
+          for component in components:
+              name = component["file"]
+              if name.startswith("fexcore-"):
+                  inspect(name, [
+                      "wine/aarch64-windows/libarm64ecfex.dll",
+                      "wine/aarch64-windows/libwow64fex.dll",
+                  ])
+              elif name.startswith("Mesa-Zink-"):
+                  inspect(name, [
+                      "lib/libEGL.so.1", "lib/libGLESv2.so.2",
+                      "lib/libGLESv1_CM.so.1", "lib/dri/zink_dri.so",
+                  ])
+              elif name.startswith("MangoHud-"):
+                  inspect(name, ["lib/libMangoHud.so"])
           PY
 
-      - name: Verify every pinned component
-        run: |
-          python3 - "$COMPONENTS_DIR" <<'PY'
-          import hashlib, json, pathlib, sys
-          def digest(path):
-              h = hashlib.sha256()
-              with path.open("rb") as f:
-                  for block in iter(lambda: f.read(1024 * 1024), b""):
-                      h.update(block)
-              return h.hexdigest()
-          out = pathlib.Path(sys.argv[1])
-          components = json.load(open("app/bundled-components.json"))["components"]
-          failed = []
-          for c in components:
-              p = out / c["file"]
-              actual = digest(p) if p.is_file() else "missing"
-              ok = actual == c["sha256"]
-              print(f"{'OK' if ok else 'FAIL'} {c['file']}")
-              if not ok: failed.append(c["file"])
-          if failed:
-              raise SystemExit("Pinned component verification failed: " + ", ".join(failed))
-          wowbox = pathlib.Path("app/src/main/assets/deps/wow64/wowbox64.dll")
-          if not wowbox.is_file():
-              raise SystemExit(f"Missing {wowbox}")
-          print(f"OK {wowbox}")
-          PY
+      - name: Fetch pinned D3D12 Multithreading test data
+        run: OUT="$BUILD_DIR/dx12-test-assets" sh scripts/fetch-dx12-test-assets.sh
 
       - name: Run unit tests and build full APK
         run: |
+          set -euo pipefail
+          GRADLE_DRIVER_ARGS=()
+          if [ -n "$PANVK_SO_PATH" ]; then
+            GRADLE_DRIVER_ARGS+=("-PpanvkSo=$PANVK_SO_PATH")
+          fi
           ./gradlew --no-daemon --stacktrace \
             :app:testDebugUnitTest \
             :app:assembleDebug \
             -PbundleComponents=true \
-            -PcomponentsDir="$COMPONENTS_DIR"
+            -PcomponentsDir="$COMPONENTS_DIR" \
+            -Pdx12AssetsDir="$BUILD_DIR/dx12-test-assets" \
+            "${GRADLE_DRIVER_ARGS[@]}"
           APK=app/build/outputs/apk/debug/app-debug.apk
           test -s "$APK"
           echo "Full APK size:"
           ls -lh "$APK"
-          python3 - "$APK" <<'PY'
-          import sys, zipfile
-          apk = zipfile.ZipFile(sys.argv[1])
-          names = set(apk.namelist())
-          expected = [
-              "assets/components/imagefs_bionic.txz",
-              "assets/components/proton-11.0-3-arm64ec.wcp",
-              "assets/components/fexcore-2609.1.wcp",
-              "assets/components/dxvk-3.1.1-4-arm64ec.wcp",
-              "assets/components/vkd3d-3.0.1-452-g22307558.wcp",
-              "assets/components/box64-0.4.5-2f47bdf.wcp",
-              "assets/components/PulseAudio-17.0-2.wcp",
-              "assets/components/ALSA-1.2.16.1-2.wcp",
-              "assets/components/Mesa-Zink-26.2.4-1.wcp",
-              "assets/components/MangoHud-0.8.4-1.wcp",
-              "assets/deps/wow64/wowbox64.dll",
-          ]
-          missing = [n for n in expected if n not in names]
-          if missing:
-              raise SystemExit("APK missing full-build assets: " + ", ".join(missing))
-          print(f"Verified {len(expected)} full-build assets inside APK")
-          PY
+          python3 scripts/check-components.py verify-apk "$APK"
 
       - name: Upload full APK
         if: steps.signing.outputs.configured == 'true'
@@ -335,4 +295,4 @@ jobs:
         if: steps.signing.outputs.configured != 'true'
         run: |
           echo "Build/tests completed, but no APK was published because the persistent signing key is not configured."
-          echo "See docs/APK-SIGNING.md and configure the four PANPLAY_DEBUG_KEY_* repository Actions secrets."
+          echo "Configure the four PANPLAY_DEBUG_KEY_* repository Actions secrets to publish the installable APK."

@@ -6,7 +6,7 @@
 # Pins in scripts/components.env (tarball sha256 checked). Output: $OUT/*.wcp (+ .sha256).
 # Needs: NDK $AUDIO_NDK_VER, meson, ninja, python3 + mako, flex, bison, glslangValidator, zstd, xz, host X11/xcb headers,
 # $OUT/imagefs_bionic.txz (the bundled imagefs: libxcb/libX11/libdrm/android-sysvshm to link against) and libdrm
-# headers built for Android (work/android-deps from scripts/build-android.sh, or DRM_PCDIR=).
+# headers built for Android (scripts/build-android-deps.sh, or DRM_PCDIR=).
 # Patch: runtimes/mesa-zink/*.patch. Runtime env (RenderApi / Containers.env): LIBGL_KOPPER_DRI2=1 is required, the
 # launcher's X server has no DRI3, and without it Mesa EGL drops kopper for a swrast PutImage path that shows nothing.
 set -eu
@@ -30,7 +30,7 @@ if [ ! -f "$IMAGEFS_LIBS/libxcb.so" ]; then
 fi
 [ -f "$IMAGEFS_LIBS/libxcb.so" ] || { echo "IMAGEFS_LIBS=$IMAGEFS_LIBS has no libxcb.so" >&2; exit 1; }
 X11_INC=${X11_INCLUDE:-/usr/include}
-DRM_PC=${DRM_PCDIR:-$HERE/../../../work/android-deps/lib/pkgconfig}   # libdrm built for Android (headers+.a)
+DRM_PC=${DRM_PCDIR:-$HERE/../.ci/build/android-deps/lib/pkgconfig}   # NDK-built libdrm + NDK zlib pkg-config files
 SRC=$WORK/src; mkdir -p "$SRC" "$OUT"
 TAR=mesa-$MESAZ_VER.tar.xz
 [ -f "$SRC/$TAR" ] || { curl -fL -o "$SRC/$TAR.part" "https://archive.mesa3d.org/$TAR" && mv "$SRC/$TAR.part" "$SRC/$TAR"; }
@@ -56,7 +56,9 @@ done
 # GLX protocol headers (glproto, header only; Mesa libGL = the GL entry points Wine dlsyms from libGL.so.1)
 mkdir -p "$WORK/inc/GL"; cp "$X11_INC/GL/glxproto.h" "$X11_INC/GL/glxmd.h" "$X11_INC/GL/glxtokens.h" "$WORK/inc/GL/"
 printf 'Name: glproto\nDescription: shim\nVersion: 1.4.17\nCflags: -I%s\n' "$WORK/inc" > "$PC/glproto.pc"
-cp "$DRM_PC"/libdrm.pc "$DRM_PC"/zlib.pc "$PC/" 2>/dev/null || true
+[ -f "$DRM_PC/libdrm.pc" ] || { echo "missing $DRM_PC/libdrm.pc; run scripts/build-android-deps.sh or set DRM_PCDIR" >&2; exit 1; }
+[ -f "$DRM_PC/zlib.pc" ] || { echo "missing $DRM_PC/zlib.pc; run scripts/build-android-deps.sh or set DRM_PCDIR" >&2; exit 1; }
+cp "$DRM_PC/libdrm.pc" "$DRM_PC/zlib.pc" "$PC/"
 
 # <cutils/native_handle.h> stand-in (only the type is used by vk_android_native_buffer.h)
 mkdir -p "$WORK/stubinc/cutils"

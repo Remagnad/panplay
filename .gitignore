@@ -5,3 +5,5 @@ local.properties
 .cxx/
 .kotlin/
 tests/build/
+.ci/
+app/src/main/assets/deps/wow64/wowbox64.dll

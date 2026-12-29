@@ -107,10 +107,10 @@ fun driverInfoOf(b: ByteArray): String? {
 
 // Texts of the License tab (SettingsPages.kt), from the repository.
 val licenseTexts = mapOf(
-    "MIT.txt" to rootDir.resolve("../../LICENSES/MIT.txt"),
-    "Apache-2.0.txt" to rootDir.resolve("../../LICENSES/Apache-2.0.txt"),
-    "NOTICE.md" to rootDir.resolve("../../NOTICE.md"),
-    "LGPL-2.1.txt" to rootDir.resolve("third_party/winlator/LICENSE")
+    "MIT.txt" to rootProject.file("LICENSE"),
+    "Apache-2.0.txt" to rootProject.file("third_party/zerofg/LICENSE"),
+    "NOTICE.md" to rootProject.file("NOTICE.md"),
+    "LGPL-2.1.txt" to rootProject.file("third_party/winlator/LICENSE")
 )
 
 val mainAssetsDir = layout.buildDirectory.dir("generated/mainAssets")
@@ -123,7 +123,11 @@ val syncMainAssets = tasks.register<Sync>("syncMainAssets") {
         into("licenses")
         rename { name -> licenseTexts.entries.first { it.value.name == name }.key }
     }
-    doFirst { licenseTexts.values.forEach { if (!it.isFile) throw GradleException("Missing license text $it (sparse checkout: git sparse-checkout add LICENSES)") } }
+    doFirst {
+        licenseTexts.values.forEach {
+            if (!it.isFile) throw GradleException("Missing license text $it")
+        }
+    }
     doLast {
         val bytes = panvkSoFile.readBytes()
         val info = driverInfoOf(bytes)
@@ -190,6 +194,19 @@ android {
         enableV1Signing = true
         enableV2Signing = true
         enableV3Signing = true
+
+        // CI can supply a persistent PKCS#12 key so debug APK upgrades remain installable.
+        val keystorePath = providers.environmentVariable("PANPLAY_KEYSTORE_FILE").orNull
+        val keystorePassword = providers.environmentVariable("PANPLAY_KEYSTORE_PASSWORD").orNull
+        val keyAliasValue = providers.environmentVariable("PANPLAY_KEY_ALIAS").orNull
+        val keyPasswordValue = providers.environmentVariable("PANPLAY_KEY_PASSWORD").orNull
+        if (listOf(keystorePath, keystorePassword, keyAliasValue, keyPasswordValue).all { !it.isNullOrBlank() }) {
+            storeFile = file(keystorePath!!)
+            storePassword = keystorePassword
+            keyAlias = keyAliasValue
+            keyPassword = keyPasswordValue
+            storeType = "PKCS12"
+        }
     }
 
     buildTypes {
@@ -301,7 +318,9 @@ tasks.named("preBuild") {
 // assets/builtin next to the committed test exes and shaders, sha256-checked; never committed.
 // -PbundleSquidRoom=false leaves it out (the SquidRoom test then fails; gears still runs).
 val bundleSquidRoom = providers.gradleProperty("bundleSquidRoom").orNull != "false"
-val dx12AssetsDir = file(providers.gradleProperty("dx12AssetsDir").orNull ?: "/home/flux/build-cache/dx12-test/d3d12-multithreading")
+val dx12AssetsDir = providers.gradleProperty("dx12AssetsDir").orNull
+    ?.let { rootProject.file(it) }
+    ?: rootProject.file(".ci/dx12-test-assets")
 val squidRoomSha = "02c3d5421b4d4714971bd34e5416e9de619f993510da4c66192b15653858e0aa"
 val testAssetsDir = layout.buildDirectory.dir("generated/testAssets")
 

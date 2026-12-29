@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build FEX ARM64EC + WOW64 Windows-side DLLs (libarm64ecfex.dll, libwow64fex.dll) from a pinned
 # upstream tag with pinned llvm-mingw, and package them as a FEXCore WCP (tar.zst) laid out like the
-# WCP Hub FEXCore-2609 component (wine/aarch64-windows/*.dll -> ${system32}).
+# WCP Hub FEXCore component (wine/aarch64-windows/*.dll -> ${system32}).
 # Mirrors FEX's own .github/workflows/wine_build/action.yml configure flags.
 # Output: $OUT/fexcore-<ver>.wcp (+ .sha256). Big files live in /var/tmp/panvk, never in git or /tmp.
 set -eu
