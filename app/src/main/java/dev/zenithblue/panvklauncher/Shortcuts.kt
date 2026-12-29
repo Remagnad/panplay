@@ -289,7 +289,7 @@ object ShortcutStore {
         val resolve = {
             val m = Regex("^([A-Za-z]):[\\\\/](.*)$").matchEntire(exe)
             val p = if (m == null || !m.groupValues[1].equals("c", true)) exe
-            else ContainerManager.prefixesOf(ctx, game).map { File(it, ".wine/drive_c/" + m.groupValues[2].replace('\\\\', '/')) }
+            else ContainerManager.prefixesOf(ctx, game).map { File(it, ".wine/drive_c/" + m.groupValues[2].replace('\\', '/')) }
                 .let { l -> (l.firstOrNull { it.exists() } ?: l.last()).path }
             findExeIn(p) ?: p
         }
