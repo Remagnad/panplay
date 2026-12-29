@@ -96,7 +96,9 @@ object ContainerManager {
     /** Folder of the last start, for the logs. */
     @Volatile var lastPrefix: File? = null; private set
 
-    private fun original(ctx: Context) = File(ctx.filesDir, "container")
+    // The selected registry profile is the original prefix. Runtime components remain under filesDir.
+    private fun original(ctx: Context) = ContainerRegistry.activeDir(ctx)
+    private fun extraRoot(ctx: Context) = File(original(ctx), "containers")
     private fun prefixDir(ctx: Context): File = (launchPrefix.get() ?: runningPrefix)?.dir ?: original(ctx)
 
     /** Whose Proton the original prefix belongs to: [ContentManager.PANPLAY] or the version of the user's own. */
@@ -141,7 +143,7 @@ object ContainerManager {
     /** Moves that folder into the original container, where the Files app shows it. */
     fun moveOwnUsers(ctx: Context, game: Map<String, String>) {
         val dir = prefixOf(ctx, game).dir
-        if (!endLeftovers(ctx) || claim { ProtonPrefix.moveOwnUsers(ctx.filesDir, dir); true } == null) throw UserMessage(R.string.common_busy)
+        if (!endLeftovers(ctx) || claim { ProtonPrefix.moveOwnUsersFrom(original(ctx), dir); true } == null) throw UserMessage(R.string.common_busy)
     }
 
     /** The Windows files that are there: whose Proton they belong to, and their folder. */
@@ -153,7 +155,7 @@ object ContainerManager {
 
     /** Folder of the prefix for Proton [version], when the original one does not belong to it. */
     fun extraPrefix(ctx: Context, version: String): File =
-        ProtonPrefix.folder(ctx.filesDir, version.replace(Regex("[^A-Za-z0-9._-]"), "_").trimStart('.'), "")
+        ProtonPrefix.folder(original(ctx), extraRoot(ctx), version.replace(Regex("[^A-Za-z0-9._-]"), "_").trimStart('.'), "")
 
     private fun <T> at(prefix: Prefix, block: () -> T): T {
         val before = launchPrefix.get()
@@ -197,7 +199,7 @@ object ContainerManager {
         if (!isSetup(p.dir)) return setup(ctx, p, Fix.NONE, false, onLine).exceptionOrNull()?.let {
             it as? ExtraDamaged ?: UserMessage(R.string.windows_extra_failed, p.use, reason(it))
         }
-        return try { claim { ProtonPrefix.linkUsers(ctx.filesDir, p.dir) }; null } catch (e: Exception) { e as? UserMessage ?: UserMessage(listOf(e.message ?: "$e")) }
+        return try { claim { ProtonPrefix.linkUsersIn(original(ctx), p.dir) }; null } catch (e: Exception) { e as? UserMessage ?: UserMessage(listOf(e.message ?: "$e")) }
     }
 
     /** Makes everything ready that a start with [game]'s choices would do first. Returns why Wine must not start, or null. */
@@ -206,10 +208,13 @@ object ContainerManager {
 
     /** Folders of all extra prefixes. Each has the name of its Proton, or [ContentManager.PANPLAY]. */
     fun extraPrefixes(ctx: Context): List<File> =
-        File(ctx.filesDir, "containers").listFiles { f -> f.isDirectory }?.sortedBy { it.name } ?: emptyList()
+        extraRoot(ctx).listFiles { f -> f.isDirectory }?.sortedBy { it.name } ?: emptyList()
 
     /** Which Protons the extra prefixes need. An update must keep them. */
-    fun extraVersions(ctx: Context): List<String> = extraPrefixes(ctx).flatMap { versionsOf(readJson(File(it, "container.json"))) }
+    fun extraVersions(ctx: Context): List<String> = ContainerRegistry.list(ctx).flatMap { profile ->
+        val root = File(ContainerRegistry.directory(ctx, profile.id), "containers")
+        root.listFiles { f -> f.isDirectory }?.flatMap { versionsOf(readJson(File(it, "container.json"))) }.orEmpty()
+    }.distinct()
 
     /** The chosen version, and the one that made the Windows files: with [ContentManager.PANPLAY] it stays needed until they are updated. */
     internal fun versionsOf(json: JSONObject): List<String> =
@@ -217,12 +222,12 @@ object ContainerManager {
 
     /** Deletes an extra prefix, never the saves: a users folder of its own moves away first. False while Wine runs. */
     fun deletePrefix(ctx: Context, folder: File): Boolean = whenIdle(ctx.filesDir) { } != null && claim {
-        ProtonPrefix.moveOwnUsers(ctx.filesDir, folder)
-        ProtonPrefix.delete(ctx.filesDir, folder)
+        ProtonPrefix.moveOwnUsersFrom(original(ctx), folder)
+        ProtonPrefix.deleteFrom(extraRoot(ctx), folder)
     } != null
 
     /** True when the original prefix exists. */
-    fun isSetup(ctx: Context): Boolean = ContainerRescue.isReady(ctx.filesDir)
+    fun isSetup(ctx: Context): Boolean = ContainerRescue.isReadyAt(original(ctx))
 
     private fun isSetup(containerDir: File): Boolean = ContainerCheck.isReady(containerDir)
 
@@ -343,26 +348,26 @@ object ContainerManager {
         var made = ContainerCheck.isHalfMade(dir)
         var repair = false
         var slow = false
-        fun discard() = if (extra) ProtonPrefix.delete(ctx.filesDir, dir) else ContentManager.deleteTree(dir)
+        fun discard() = if (extra) ProtonPrefix.deleteFrom(extraRoot(ctx), dir) else ContentManager.deleteTree(dir)
         fun finish() {
             if (extra) return
-            if (ContainerRescue.isPending(ctx.filesDir)) {
+            if (ContainerRescue.isPendingAt(original(ctx))) {
                 wineserver(ctx, "-k", 10) // saves the registry; nothing may use the users folder while it moves
                 killPrefixProcesses(ctx)
-                ContainerRescue.finish(ctx.filesDir) { OldContainerNote.add(ctx, it); onLine(it.message.message!!) }
+                ContainerRescue.finishAt(original(ctx)) { OldContainerNote.add(ctx, it); onLine(it.message.message!!) }
             }
             ContainerProblem.solved()
         }
         // Only what this run or a killed one before it has made, and not when the user has put something into it meanwhile.
         fun undo() {
-            val pending = !extra && ContainerRescue.isPending(ctx.filesDir)
+            val pending = !extra && ContainerRescue.isPendingAt(original(ctx))
             if (!made && !repair && !pending) return
             killPrefixProcesses(ctx) // they could write there meanwhile
             if ((made || pending) && ContainerCheck.of(dir).state == ContainerCheck.State.UNUSED) discard()
         }
 
         fun stopHere() {
-            if (stopped()) throw UserMessage(if (repair || (!extra && ContainerRescue.isPending(ctx.filesDir))) R.string.windows_stopped else R.string.windows_stopped_again)
+            if (stopped()) throw UserMessage(if (repair || (!extra && ContainerRescue.isPendingAt(original(ctx)))) R.string.windows_stopped else R.string.windows_stopped_again)
         }
 
         fun refuse(found: ContainerCheck.Result): Nothing {
@@ -403,7 +408,7 @@ object ContainerManager {
             }
 
             // The original prefix stays with its Proton when it is repaired or made again.
-            val old = (if (!extra && (damaged || ContainerRescue.isPending(ctx.filesDir))) ContainerRescue.settings(ctx.filesDir) else emptyList())
+            val old = (if (!extra && (damaged || ContainerRescue.isPendingAt(original(ctx)))) ContainerRescue.settingsAt(original(ctx)) else emptyList())
                 .map { readJson(it) }.firstOrNull { it.optString("wine").isNotEmpty() } ?: JSONObject()
             val wine = (if (extra) ContentManager.protonExact(prefix.use, installed) else protonAfter(if (ours) JSONObject() else old, installed)) ?: run {
                 val use = if (extra || ours) ContentManager.PANPLAY else originalUse(old, installed)
@@ -448,7 +453,7 @@ object ContainerManager {
                     ContainerRescue.fill(stage, dir)
                 } finally { ContentManager.deleteTree(stage) }
             } else {
-                if (damaged) ContainerRescue.putAside(ctx.filesDir)
+                if (damaged) ContainerRescue.putAsideAt(dir)
                 // Again: the Files app can have put something into it meanwhile.
                 ContainerCheck.of(dir).let { if (it.state != ContainerCheck.State.UNUSED) refuse(it) }
                 if (dir.exists()) {
@@ -470,7 +475,7 @@ object ContainerManager {
                         val unpacked = File(stage, ".wine")
                         if (unpacked.exists() && !unpacked.renameTo(File(dir, ".wine"))) throw IOException("Failed to move ${unpacked.path}")
                     } finally { ContentManager.deleteTree(stage) }
-                    ProtonPrefix.linkUsers(ctx.filesDir, dir) // before Wine sees the prefix, or it creates its own users folder
+                    ProtonPrefix.linkUsersIn(original(ctx), dir) // before Wine sees the prefix, or it creates its own users folder
                 } else if (prefixPack.exists()) {
                     ContentManager.extractTar(prefixPack, dir, lenient = true)
                 }
@@ -522,7 +527,7 @@ object ContainerManager {
             slow = result.slow
             var done = result.done
             part = Words(R.string.first_prepare_settings)
-            val pending = !extra && ContainerRescue.isPending(ctx.filesDir)
+            val pending = !extra && ContainerRescue.isPendingAt(original(ctx))
             if (setupFailed(ContainerCheck.hasWindowsFiles(dir), done, repair, pending, result.wineFailed))
                 throw UserMessage(if (slow) R.string.windows_too_slow else R.string.windows_not_finished)
             if (done) { // else a hanging Wine would cost the 20 minutes once more
@@ -554,11 +559,11 @@ object ContainerManager {
                 undo()
             } catch (_: Exception) {}
             // Else the Files app would not show the saves until a later try succeeds.
-            val back = !extra && runCatching { ContainerRescue.putBack(ctx.filesDir) }.isSuccess
+            val back = !extra && runCatching { ContainerRescue.putBackAt(original(ctx)) }.isSuccess
             if (ContainerProblem.open && ContainerProblem.instead != null) Unit // that question stays
             else if (repair || back) ContainerCheck.of(dir).let {
                 ContainerProblem.report(UserMessage(listOf(reason(t), it.message)), it)
-            } else if (!extra && ContainerRescue.isPending(ctx.filesDir) && !ContainerProblem.open) {
+            } else if (!extra && ContainerRescue.isPendingAt(original(ctx)) && !ContainerProblem.open) {
                 ContainerProblem.report(UserMessage(listOf(Words(R.string.windows_new_unfinished, reason(t)), Words(R.string.windows_new_unfinished_saves), ContainerCheck.KEEP)))
             } else if (slow && !extra) ContainerProblem.report(UserMessage(listOf(reason(t))), again = true)
             Result.failure(t)
@@ -607,7 +612,7 @@ object ContainerManager {
     /** Deletes what a killed first setup left. Never a used container, nor an unfinished repair or new Windows files. */
     fun clearHalfMade(ctx: Context) {
         val dir = original(ctx)
-        fun halfMade() = !ContainerRescue.isPending(ctx.filesDir) && ContainerCheck.isHalfMade(dir)
+        fun halfMade() = !ContainerRescue.isPendingAt(original(ctx)) && ContainerCheck.isHalfMade(dir)
         if (halfMade()) claim {
             killPrefixProcesses(ctx) // they could write there meanwhile
             if (halfMade()) try { ContentManager.deleteTree(dir) } catch (_: Exception) {} // setup() deletes the rest, or says why not
@@ -872,19 +877,22 @@ object ContainerManager {
      */
     fun updateProton(ctx: Context, onLine: (String) -> Unit = {}): Boolean {
         at(Prefix(original(ctx), originalUse(ctx))) { followHere(ctx, false, onLine) }
-        return deleteObsolete(ctx.filesDir, ComponentChoice.usedVersions(ctx, "Proton"))
+        return deleteObsolete(ctx, ComponentChoice.usedVersions(ctx, "Proton"))
     }
 
-    internal fun deleteObsolete(filesDir: File, used: Set<String> = emptySet()): Boolean {
-        // The container that names the Proton is put aside then, and the new one is not finished: it needs that Proton.
-        if (ContainerRescue.isPending(filesDir)) return false
-        val json = readJson(File(filesDir, "container/container.json"))
-        if (json.has("updating")) return false
-        obsoleteProtons(json, ContentManager.list(filesDir), used).forEach { ContentManager.delete(filesDir, it) }
+    internal fun deleteObsolete(ctx: Context, used: Set<String> = emptySet()): Boolean {
+        val installed = ContentManager.list(ctx)
+        val prefixes = ContainerRegistry.list(ctx).map { ContainerRegistry.directory(ctx, it.id) }
+        // Keep every Proton still referenced by any named profile or a recovery in progress.
+        if (prefixes.any { ContainerRescue.isPendingAt(it) }) return false
+        val jsons = prefixes.map { readJson(File(it, "container.json")) }
+        if (jsons.any { it.has("updating") }) return false
+        jsons.flatMap { obsoleteProtons(it, installed, used) }.distinctBy { it.dir.absolutePath }
+            .forEach { ContentManager.delete(ctx.filesDir, it) }
         // What a cut-off deletion of an older app version left. It is not listed, so the user cannot remove it.
-        File(filesDir, "contents/Proton").listFiles { d -> d.isDirectory && !File(d, "profile.json").exists() }
-            ?.forEach { ContentManager.delete(filesDir, InstalledContent("Proton", it.name, "", it)) }
-        return obsoleteProtons(JSONObject(), ContentManager.list(filesDir), used).isEmpty()
+        File(ctx.filesDir, "contents/Proton").listFiles { d -> d.isDirectory && !File(d, "profile.json").exists() }
+            ?.forEach { ContentManager.delete(ctx.filesDir, InstalledContent("Proton", it.name, "", it)) }
+        return prefixes.all { obsoleteProtons(readJson(File(it, "container.json")), ContentManager.list(ctx), used).isEmpty() }
     }
 
     /**
@@ -1560,9 +1568,9 @@ object ContainerManager {
         if (!exeFile.isFile) {
             return refuse(UserMessage(R.string.windows_file_not_found, exePath), onLine)
         }
-        val fbFile = File(ctx.filesDir, "container/fb.bin")
+        val fbFile = File(original(ctx), "fb.bin")
         try { fbFile.delete() } catch (_: Exception) {}
-        val workDir = exeFile.parentFile ?: File(ctx.filesDir, "container")
+        val workDir = exeFile.parentFile ?: original(ctx)
         // What starts can be Steam: the settings are for the game.
         val game = opts?.game?.takeIf { it.isNotEmpty() }?.let(::File) ?: exeFile
         applyGamePrefs(ctx, game.name)
