@@ -18,12 +18,12 @@
     },
     {
       "file": "dxvk-3.1.1-5-arm64ec.wcp",
-      "sha256": "79f79c6b2c9cc8ccb9a7307b127b0aec2382c3b5f9968c5b95b06d6c83f90465",
+      "sha256": "f254c032f6c05090dd2746091a8e6ed9c336ef9f0562542ba75db110808b62d7",
       "build": "scripts/build-dxvk.sh"
     },
     {
       "file": "vkd3d-3.0.1-452-2-g22307558.wcp",
-      "sha256": "2acaa20de5e312573591088bef2ce13893fb6913d7729b043c37a026f86b4211",
+      "sha256": "8abdee1fb471991e0c84af095ec7c4e9c5bba0fc7691b9fb89ae15628e42f102",
       "build": "scripts/build-dxvk.sh"
     },
     {
@@ -33,12 +33,12 @@
     },
     {
       "file": "PulseAudio-17.0-2.wcp",
-      "sha256": "15604aa07aa71a1da6258dc96fc4a61bef510b7cce93d370ce6bfc900ecec39a",
+      "sha256": "eaf3227a1b9a83332ea2eb4b3628a30012d6a1c0228d4653d2e4da6f47061e2e",
       "build": "scripts/build-audio.sh"
     },
     {
       "file": "ALSA-1.2.16.1-2.wcp",
-      "sha256": "723aaf3cb9fdb9bacd2feb02e5db33b31638b3bf4b91a029a68328faf2203b22",
+      "sha256": "a674ad64d4f82cdad6aaad703947bfa608dd7cb56d761f709e2271c2ad98dc94",
       "build": "scripts/build-audio.sh"
     },
     {

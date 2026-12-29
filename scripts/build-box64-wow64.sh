@@ -49,3 +49,5 @@ mkdir -p "$WCP_OUT"
 wcp=$WCP_OUT/box64-$BOX64_VERSION.wcp
 tar -C "$P" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - . | zstd -19 -T0 -q -f -o "$wcp"
 sha256sum "$wcp" | tee "$wcp.sha256"
+# Also stage the standalone APK asset consumed by the launcher.
+cp "$P/system32/wowbox64.dll" "$OUT/wowbox64.dll"
