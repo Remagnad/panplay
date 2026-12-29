@@ -44,19 +44,22 @@ object LaunchInfoResolver {
     }
 
     fun resolve(ctx: Context, sc: Shortcut): LaunchInfo {
-        val exe = ShortcutStore.resolveExe(ctx, sc.exe, sc.components)
-        val ctl = ControllerConfig.resolve(ctx, sc.id, exe)
-        val dxvk = item(ctx, sc, "DXVK", "DXVK", "DXVK")
-        return LaunchInfo(
-            rootfs = item(ctx, sc, "imagefs", Lang.s(R.string.component_rootfs), "imagefs", useDescription = true),
-            wine = item(ctx, sc, "Proton", "Wine", "Proton Wine"),
-            fex = item(ctx, sc, "FEXCore", Lang.s(R.string.component_fex), "FEXCore"),
-            dxvk = dxvk,
-            dxvkEnabled = ContainerManager.isDxvkEnabled(ctx),
-            controller = LaunchItem(Lang.s(R.string.settings_tab_controller), ctl.name, Lang.s(R.string.game_controller_output, Words(ctl.outputText))),
-            exePath = exe,
-            exeExists = File(exe).exists(),
-            arch = if (sc.arch != "auto") sc.arch else (PeInfo.arch(exe) ?: Lang.s(R.string.game_arch_unknown))
-        )
+        val containerId = ShortcutStore.containerForLaunch(ctx, sc)
+        return ContainerRegistry.withContainer(ctx, containerId) {
+            val exe = ShortcutStore.resolveExe(ctx, sc.exe, sc.components, containerId)
+            val ctl = ControllerConfig.resolve(ctx, sc.id, exe)
+            val dxvk = item(ctx, sc, "DXVK", "DXVK", "DXVK")
+            LaunchInfo(
+                rootfs = item(ctx, sc, "imagefs", Lang.s(R.string.component_rootfs), "imagefs", useDescription = true),
+                wine = item(ctx, sc, "Proton", "Wine", "Proton Wine"),
+                fex = item(ctx, sc, "FEXCore", Lang.s(R.string.component_fex), "FEXCore"),
+                dxvk = dxvk,
+                dxvkEnabled = ContainerManager.isDxvkEnabled(ctx),
+                controller = LaunchItem(Lang.s(R.string.settings_tab_controller), ctl.name, Lang.s(R.string.game_controller_output, Words(ctl.outputText))),
+                exePath = exe,
+                exeExists = File(exe).exists(),
+                arch = if (sc.arch != "auto") sc.arch else (PeInfo.arch(exe) ?: Lang.s(R.string.game_arch_unknown))
+            )
+        }
     }
 }
