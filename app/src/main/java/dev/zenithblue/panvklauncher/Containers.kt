@@ -980,8 +980,8 @@ object ContainerManager {
             PeInfo.imports(exe.path).any { it.startsWith("d3dx9_") || it.startsWith("d3dcompiler_") })
         if (!fix) return false
         val rel = HLSL_STALE_CACHES[name] ?: return true
-        val users = File(ctx.filesDir, "container/.wine/drive_c/users")
-        val marker = File(ctx.filesDir, "container/.hlsl-cache-cleared-$name")
+        val users = File(prefixDir(ctx), ".wine/drive_c/users")
+        val marker = File(prefixDir(ctx), ".hlsl-cache-cleared-$name")
         if (!marker.exists()) {
             users.listFiles()?.forEach { u -> runCatching { ContentManager.deleteTree(File(u, rel)) } }
             marker.writeText("1")
@@ -1568,9 +1568,9 @@ object ContainerManager {
         if (!exeFile.isFile) {
             return refuse(UserMessage(R.string.windows_file_not_found, exePath), onLine)
         }
-        val fbFile = File(original(ctx), "fb.bin")
+        val fbFile = File(prefixDir(ctx), "fb.bin")
         try { fbFile.delete() } catch (_: Exception) {}
-        val workDir = exeFile.parentFile ?: original(ctx)
+        val workDir = exeFile.parentFile ?: prefixDir(ctx)
         // What starts can be Steam: the settings are for the game.
         val game = opts?.game?.takeIf { it.isNotEmpty() }?.let(::File) ?: exeFile
         applyGamePrefs(ctx, game.name)
@@ -1719,7 +1719,7 @@ object ContainerManager {
     private fun applyGamePrefs(ctx: Context, exeName: String) {
         if (!exeName.equals("DARKSOULS.exe", true)) return
         try {
-            val ini = File(ctx.filesDir, "container/.wine/drive_c/users/xuser/AppData/Local/NBGI/DarkSouls/DarkSouls.ini")
+            val ini = File(prefixDir(ctx), ".wine/drive_c/users/xuser/AppData/Local/NBGI/DarkSouls/DarkSouls.ini")
             val want = mapOf("Blur" to "0", "Antialiasing" to "0", "ForceDisableAA" to "1")
             val lines = if (ini.isFile) ini.readLines().toMutableList() else mutableListOf("[DisplaySettingFilter]")
             val seen = mutableSetOf<String>()
