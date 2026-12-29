@@ -117,8 +117,20 @@ class FirstStart(page: FirstPage?, begun: Boolean = false, val again: Boolean = 
         fun asks(ctx: Context) = current?.open == true ||
             finished(ctx) && ctx.getSystemService(NotificationManager::class.java).let { wouldAsk(Build.VERSION.SDK_INT, it.areNotificationsEnabled(), it.notificationChannels.size) }
 
-        private fun hasContainer(filesDir: File) = ContainerRescue.isPending(filesDir) ||
-            listOf("container", "containers").any { !File(filesDir, it).list().isNullOrEmpty() } // the Files app makes an empty one
+        private fun hasContainer(context: Context): Boolean {
+            // Migrate the legacy filesDir/container and filesDir/containers layouts before deciding that
+            // this is a new install. A profile may exist only under wine-profiles/<id> after 1.4.1.
+            val registered = runCatching {
+                ContainerRegistry.list(context).any { profile ->
+                    val directory = ContainerRegistry.directory(context, profile.id)
+                    ContainerRescue.isPendingAt(directory) || !directory.list().isNullOrEmpty()
+                }
+            }.getOrDefault(false)
+            if (registered) return true
+            val filesDir = context.filesDir
+            return ContainerRescue.isPending(filesDir) ||
+                listOf("container", "containers").any { !File(filesDir, it).list().isNullOrEmpty() }
+        }
 
         /** From the start of the activity. [test]: see [firstPage]. */
         fun of(ctx: Context, test: Boolean): FirstStart {
@@ -126,7 +138,7 @@ class FirstStart(page: FirstPage?, begun: Boolean = false, val again: Boolean = 
             val app = ctx.applicationContext
             val mark = mark(app)
             val bundled = ContentManager.bundledAsset(app, ContentManager.CATALOG.first()) != null
-            return FirstStart(firstPage(mark, hasContainer(app.filesDir), bundled, test), mark?.endsWith(BEGUN) == true) {
+            return FirstStart(firstPage(mark, hasContainer(app), bundled, test), mark?.endsWith(BEGUN) == true) {
                 // With a full storage the pages go on without the mark. A later start then begins with the first one.
                 try { ContainerManager.replaceText(file(app), it) } catch (_: IOException) {}
             }.also { current = it }

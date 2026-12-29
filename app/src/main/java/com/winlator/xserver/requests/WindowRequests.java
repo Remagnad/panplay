@@ -285,6 +285,8 @@ public abstract class WindowRequests {
         }
     }
 
+    private static int warps;
+
     public static void warpPointer(XClient client, XInputStream inputStream, XOutputStream outputStream) throws IOException, XRequestError {
         if (client.xServer.isRelativeMouseMovement()) {
             client.skipRequest();
@@ -309,16 +311,25 @@ public abstract class WindowRequests {
             if (!isContained) return;
         }
 
+        if (warps++ % 500 == 0) com.winlator.core.XLog.log("WarpPointer #" + warps + " dst=" + (dstWindow != null ? dstWindow.id : 0) + " " + dstX + "," + dstY);
         client.xServer.lastWarpMs = android.os.SystemClock.uptimeMillis();
+
+        // setPosition notifies the pointer listeners, which refresh pointWindow, cursor shape,
+        // and X11 enter/leave events. Avoid generating duplicate motion for a no-op warp.
+        int newX;
+        int newY;
         if (dstWindow == null) {
-            client.xServer.pointer.setPosition(
-                client.xServer.pointer.getX() + dstX,
-                client.xServer.pointer.getY() + dstY
-            );
-        }
-        else {
+            newX = client.xServer.pointer.getX() + dstX;
+            newY = client.xServer.pointer.getY() + dstY;
+        } else {
             short[] localPoint = dstWindow.localPointToRoot(dstX, dstY);
-            client.xServer.pointer.setPosition(localPoint[0], localPoint[1]);
+            newX = localPoint[0];
+            newY = localPoint[1];
+        }
+
+        if (newX != client.xServer.pointer.getX() || newY != client.xServer.pointer.getY()) {
+            // A client warp is not physical/raw mouse motion, so it does not call sendRawMotion().
+            client.xServer.pointer.setPosition(newX, newY);
         }
     }
 

@@ -177,7 +177,7 @@ fun GamePages(
     BackHandler { if (page != null) page = null else onClose() }
 
     var ctlRev by remember { mutableStateOf(0) }
-    val info = remember(g.id, g.exe, g.arch, g.components, ctlRev, busy, Lang.tag) { LaunchInfoResolver.resolve(ctx, g) }
+    val info = remember(g.id, g.exe, g.arch, g.components, g.containerId, ctlRev, busy, Lang.tag) { LaunchInfoResolver.resolve(ctx, g) }
     // PE import scan + engine hint (Godot/Unity/Unreal) off the main thread; the exe can be tens of MB.
     val detected by produceState<RenderApi.Detected?>(null, info.exePath) { value = withContext(Dispatchers.IO) { RenderApi.detect(info.exePath) } }
     val mode = Box64Presets.resolve(Box64Presets.modeFor(g)).let { if (info.arch != "i386" && Box64Presets.isBox(it)) FexPresets.DEFAULT else it }
@@ -210,11 +210,11 @@ fun GamePages(
         scroll.SaveableStateProvider(page?.name ?: "") {
             when (page) {
                 null -> {
-                    val problems = remember(info, g.components, Lang.tag) {
+                    val problems = remember(info, g.components, g.containerId, Lang.tag) {
                         info.missing.map { Lang.s(R.string.game_component_missing, it.label) } +
                             listOfNotNull(
                                 if (!info.exeExists) Lang.s(R.string.game_exe_missing) else null,
-                                if (info.arch == "i386") ContainerManager.wow64Problem(ctx, g.components)?.text else null
+                                if (info.arch == "i386") ContainerRegistry.withContainer(ctx, ShortcutStore.containerForLaunch(ctx, g)) { ContainerManager.wow64Problem(ctx, g.components)?.text } else null
                             )
                     }
                     val touch = remember(ctlRev, page, Lang.tag) { TouchLayouts.options(ctx, g.id).toMap()[TouchLayouts.assignment(ctx, g.id)] }
@@ -274,6 +274,20 @@ fun GamePages(
                     }
                 }
                 GamePage.COMPATIBILITY -> PageList {
+                    item {
+                        SettingsCard {
+                            val containers = remember(g.id) { ContainerRegistry.list(ctx) }
+                            val globalContainer = containers.firstOrNull { it.id == ContainerRegistry.activeId(ctx) }?.name ?: "Default"
+                            val selectedContainer = g.containerId.takeIf { id -> id.isBlank() || containers.any { it.id == id } } ?: ""
+                            DropdownField(
+                                "Wine container",
+                                listOf("" to "Use selected container ($globalContainer)") + containers.map { it.id to it.name },
+                                selectedContainer,
+                                { id -> edit { it.copy(containerId = id) } }
+                            )
+                            Note("A specific container stays assigned to this game. The global option follows the container selected in Settings.")
+                        }
+                    }
                     item {
                         SettingsCard {
                             // Box64 (WowBox64) only emulates 32-bit WoW64 processes; 64-bit games always use FEX.
@@ -450,7 +464,7 @@ private fun Overlays(g: Shortcut, onEnv: (String, String) -> Unit) {
             "fps" to "fps", "fps,frametimes" to "fps,frametimes", "devinfo,fps,frametimes,gpuload,memory" to "devinfo,fps,frametimes,gpuload,memory"),
         g.env["DXVK_HUD"] ?: "", { onEnv("DXVK_HUD", it) }
     )
-    val exe = remember(g.exe) { File(ShortcutStore.resolveExe(ctx, g.exe, g.components)) }
+    val exe = remember(g.exe, g.components, g.containerId) { File(ShortcutStore.resolveExe(ctx, g.exe, g.components, g.containerId)) }
     val fo4 = exe.name.lowercase() in ContainerManager.FO4_EXES
     val args = remember(g.args) { ShortcutStore.splitArgs(g.args) }
     val large by produceState(remember(exe, args) { GameFolder.known(ctx, exe, args) == true }, exe, args) { value = withContext(Dispatchers.IO) { GameFolder.count(ctx, exe, args) } }

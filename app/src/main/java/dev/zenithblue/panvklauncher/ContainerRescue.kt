@@ -3,6 +3,7 @@ package dev.zenithblue.panvklauncher
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
@@ -48,6 +49,68 @@ object ContainerRescue {
 
     /** Never copies: ATOMIC_MOVE fails instead. var: tests stop here, as a kill does. */
     internal var rename: (File, File) -> Unit = { from, to -> Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE) }
+
+    /**
+     * Profile-aware variants. A registry profile directory is itself the Wine prefix,
+     * whereas the legacy API below expects filesDir/container. Backups stay beside
+     * that profile, so repairing one profile cannot move or overwrite another.
+     */
+    fun isPendingAt(container: File): Boolean =
+        folders(container.parentFile ?: throw IOException("Container has no parent"), "${container.name}.old-").isNotEmpty()
+
+    fun isReadyAt(container: File): Boolean = ContainerCheck.isReady(container) && !isPendingAt(container)
+
+    fun settingsAt(container: File): List<File> =
+        (listOf(container) + folders(container.parentFile ?: throw IOException("Container has no parent"), "${container.name}.old-").reversed())
+            .map { File(it, "container.json") }
+
+    fun needsUserAt(container: File): Boolean = isPendingAt(container) ||
+        ContainerCheck.of(container).state.let { it == ContainerCheck.State.DAMAGED || it == ContainerCheck.State.UNREADABLE }
+
+    /** Step 1 for one named profile. */
+    fun putAsideAt(container: File) {
+        val parent = container.parentFile ?: throw IOException("Container has no parent")
+        val prefix = "${container.name}.old-"
+        val last = folders(parent, prefix).lastOrNull()?.name?.removePrefix(prefix)?.toInt() ?: 0
+        rename(container, File(parent, prefix + (last + 1)))
+    }
+
+    /** Undoes [putAsideAt], including a run killed before setup finished. */
+    fun putBackAt(container: File) {
+        val parent = container.parentFile ?: throw IOException("Container has no parent")
+        val old = folders(parent, "${container.name}.old-").lastOrNull()
+            ?: throw IOException("There is no previous container to restore")
+        rename(old, container)
+    }
+
+    /** Steps 2 and 3 for one named profile. */
+    fun finishAt(container: File, note: (Note) -> Unit) {
+        val parent = container.parentFile ?: throw IOException("Container has no parent")
+        val asidePrefix = "${container.name}.old-"
+        val all = folders(parent, asidePrefix)
+        val saved = all.firstOrNull { ContainerCheck.hasUserFile(users(it)) } ?: all.firstOrNull { users(it).isDirectory }
+        for (old in all - setOfNotNull(saved) + listOfNotNull(saved)) {
+            val drive = File(old, ".wine/drive_c")
+            if (old == saved) {
+                if (exists(users(container))) rename(users(container), unused(drive, NEW_USERS))
+                rename(users(old), users(container))
+            }
+            folders(old, OLD).forEach { rename(it, unused(container, OLD)) }
+            old.listFiles().orEmpty().filter { it.name.startsWith(ProtonPrefix.USERS_FROM) }
+                .forEach { f -> rename(f, File(container, f.name).takeUnless { exists(it) } ?: unused(container, f.name + "-")) }
+            val to = unused(container, OLD)
+            note(Note(to.name, folders(drive, NEW_USERS).isNotEmpty(), hasOwnUserFiles(old)))
+            rename(old, to)
+        }
+    }
+
+    /** Previous generations kept inside this profile. */
+    fun oldAt(container: File): List<File> = folders(container, OLD)
+
+    fun deleteOldAt(container: File, folder: File) {
+        require(folder in oldAt(container)) { "not an old container: ${folder.path}" }
+        ContentManager.deleteTree(folder)
+    }
 
     private fun container(filesDir: File) = File(filesDir, "container")
     private fun users(c: File) = File(c, ".wine/drive_c/users")

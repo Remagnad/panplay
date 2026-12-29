@@ -501,6 +501,8 @@ object ContentManager {
     ) {
         val destCanonical = destDir.canonicalPath
         val destPrefix = destCanonical + File.separator
+        // Validate only links created by this extraction. Existing Wine drive symlinks are app-managed.
+        val createdSymlinks = mutableListOf<java.nio.file.Path>()
 
         val bis = BufferedInputStream(input)
         try {
@@ -565,9 +567,28 @@ object ContentManager {
                     }
 
                     val target = File(destDir, name)
-                    val targetCanonical = target.canonicalPath
-                    if (!targetCanonical.startsWith(destPrefix)) {
+                    val destPath = destDir.toPath().toAbsolutePath().normalize()
+                    val targetPath = target.toPath().toAbsolutePath().normalize()
+                    // Validate the archive entry's own location lexically first. canonicalPath on a
+                    // symlink entry resolves its link target (e.g. Wine dosdevices/d: -> /storage/...),
+                    // incorrectly treating a legitimate link as an entry path traversal.
+                    if (!targetPath.startsWith(destPath)) {
+                        throw SecurityException("Path traversal in archive entry: ${entry.name}")
+                    }
+                    // Parent directories must still resolve inside the extraction root. This prevents
+                    // an earlier symlink entry from redirecting later files outside the staging area.
+                    val parent = target.parentFile ?: destDir
+                    val parentCanonical = parent.canonicalPath
+                    if (parentCanonical != destCanonical && !parentCanonical.startsWith(destPrefix)) {
                         throw SecurityException("Path traversal / symlink escape detected for entry: ${entry.name}")
+                    }
+                    // For regular files/directories, reject an existing symlink at the entry path.
+                    // For a symlink entry itself, do not resolve its final target here.
+                    if (!entry.isSymbolicLink) {
+                        val targetCanonical = target.canonicalPath
+                        if (!targetCanonical.startsWith(destPrefix)) {
+                            throw SecurityException("Path traversal / symlink escape detected for entry: ${entry.name}")
+                        }
                     }
 
                     when {
@@ -578,7 +599,10 @@ object ContentManager {
                             }
                             if (linkName.startsWith("/") || File(linkName).isAbsolute) {
                                 if (lenient) {
-                                    // (a) symlink entries whose target is absolute are SKIPPED (not created, not an error)
+                                    // Absolute links from Wine/rootfs archives are intentionally not imported.
+                                    // Remove a stale link at this path from an earlier partial setup; setup recreates
+                                    // the small, controlled dosdevices mapping.
+                                    Files.deleteIfExists(target.toPath())
                                 } else {
                                     throw SecurityException("Absolute symlink target for ${entry.name}: $linkName")
                                 }
@@ -594,6 +618,7 @@ object ContentManager {
                                     Files.deleteIfExists(target.toPath())
                                 } catch (_: Exception) {}
                                 android.system.Os.symlink(linkName, target.path)
+                                createdSymlinks.add(target.toPath())
                             }
                         }
                         entry.isDirectory -> {
@@ -637,25 +662,23 @@ object ContentManager {
             try { bis.close() } catch (_: Exception) {}
         }
 
-        // Post-pass: walk destDir and ensure all symlinks resolve under destDir
+        // Validate only symlinks created by this archive. Do not scan a pre-existing Wine prefix:
+        // its app-managed drive links (for example .wine/dosdevices/z: -> /) are intentional.
         val dangling = mutableListOf<java.nio.file.Path>()
-        Files.walk(destDir.toPath()).use { stream ->
-            stream.forEach { path ->
-                if (Files.isSymbolicLink(path)) {
-                    val file = path.toFile()
-                    val targetExists = Files.exists(path)
-                    if (targetExists) {
-                        val canon = file.canonicalPath
-                        if (canon != destCanonical && !canon.startsWith(destPrefix)) {
-                            throw SecurityException("Symlink chain escapes stage: $path -> $canon")
-                        }
-                    } else {
-                        if (lenient) {
-                            dangling.add(path)
-                        } else {
-                            throw SecurityException("Dangling symlink: $path -> ${Files.readSymbolicLink(path)}")
-                        }
-                    }
+        for (path in createdSymlinks) {
+            if (!Files.isSymbolicLink(path)) continue
+            val file = path.toFile()
+            val targetExists = Files.exists(path)
+            if (targetExists) {
+                val canon = file.canonicalPath
+                if (canon != destCanonical && !canon.startsWith(destPrefix)) {
+                    throw SecurityException("Symlink chain escapes stage: $path -> $canon")
+                }
+            } else {
+                if (lenient) {
+                    dangling.add(path)
+                } else {
+                    throw SecurityException("Dangling symlink: $path -> ${Files.readSymbolicLink(path)}")
                 }
             }
         }

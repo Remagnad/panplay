@@ -193,7 +193,7 @@ fun GamesScreen(
     LaunchedEffect(games) {
         missing = withContext(Dispatchers.IO) {
             if (!StorageAccess.granted(ctx) || StoreDemo.on) emptySet()
-            else games.filter { !java.io.File(ShortcutStore.resolveExe(ctx, it.exe, it.components)).isFile }.map { it.id }.toSet()
+            else games.filter { !java.io.File(ShortcutStore.resolveExe(ctx, it.exe, it.components, it.containerId)).isFile }.map { it.id }.toSet()
         }
     }
     // Missing ones go last (stable sort), so "Show missing" reveals them in view instead of above the scroll anchor.
@@ -206,7 +206,7 @@ fun GamesScreen(
 
     // Games whose exe matches a controller preset (e.g. MiSide.exe) get that preset as their own editable file.
     LaunchedEffect(games) {
-        withContext(Dispatchers.IO) { games.forEach { ControllerConfig.attachPreset(ctx, it.id, ShortcutStore.resolveExe(ctx, it.exe, it.components)) } }
+        withContext(Dispatchers.IO) { games.forEach { ControllerConfig.attachPreset(ctx, it.id, ShortcutStore.resolveExe(ctx, it.exe, it.components, it.containerId)) } }
     }
 
     @Composable
@@ -219,7 +219,7 @@ fun GamesScreen(
     val page = opened?.let { id -> (games + builtin).firstOrNull { it.id == id } }
     if (page == null) GlassPage(
         bar = {
-            GamesBar(search, { search = it }, canSearch = tests == null && (games.isNotEmpty() || search.isNotEmpty()), stores, onSettings)
+            GamesBar(search, { search = it }, canSearch = tests == null && (games.isNotEmpty() || search.isNotEmpty()), stores, onContainers, onSettings)
             AnimatedVisibility(visible = busy) { RunningBanner(runningName, onStop) }
         },
         fab = {
@@ -380,7 +380,7 @@ fun GamesScreen(
 /** Logo, search, list switch, downloads and settings. On a phone in portrait the search opens in place of the logo and the switch. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun GamesBar(search: String, onSearch: (String) -> Unit, canSearch: Boolean, stores: Boolean, onSettings: () -> Unit) {
+private fun GamesBar(search: String, onSearch: (String) -> Unit, canSearch: Boolean, stores: Boolean, onContainers: () -> Unit, onSettings: () -> Unit) {
     val wide = LocalConfiguration.current.screenWidthDp >= 600
     var open by GamesSearch::open
     val close = GamesSearch::close
@@ -402,6 +402,7 @@ private fun GamesBar(search: String, onSearch: (String) -> Unit, canSearch: Bool
                 ListSwitch()
             }
             if (stores) DownloadsIcon()
+            IconButton(onClick = onContainers) { Icon(Icons.Rounded.Folder, contentDescription = Lang.s(R.string.settings_tab_wine)) }
             IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, contentDescription = Lang.s(R.string.settings_title)) }
         },
         expandedHeight = searchBarHeight(),
@@ -655,7 +656,7 @@ private fun ShortcutEditorSheet(
     var detected by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(exe) {
-        detected = withContext(Dispatchers.IO) { PeInfo.arch(ShortcutStore.resolveExe(ctx, exe, initial.components)) }
+        detected = withContext(Dispatchers.IO) { PeInfo.arch(ShortcutStore.resolveExe(ctx, exe, initial.components, initial.containerId)) }
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->

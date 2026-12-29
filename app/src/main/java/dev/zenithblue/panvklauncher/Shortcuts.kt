@@ -25,6 +25,7 @@ data class Shortcut(
     val arch: String = "auto", // auto | i386 | x86_64 | arm64ec | arm64
     val resolution: String = "", // "" = launcher default, else e.g. 1280x720
     val driver: String = "", // "" = launcher default, else Driver.id
+    val containerId: String = "", // "" = follow the globally selected Wine container
     val fex: String = "", // "" = FexPresets.DEFAULT, else a FexPresets mode
     val fpsLimit: Int = 0, // 0 = off, else 1..1000 (FramePacer)
     val frameGen: Int = 0, // 0 = off, else 2..4 pictures for each real frame (FrameGen)
@@ -181,7 +182,7 @@ object ShortcutStore {
     fun toJson(s: Shortcut, into: JSONObject = JSONObject()) = into.apply {
         put("id", s.id); put("name", s.name); put("exe", s.exe); put("args", s.args)
         put("env", JSONObject(s.env)); put("arch", s.arch); put("resolution", s.resolution)
-        put("driver", s.driver); put("fex", s.fex); put("fpsLimit", s.fpsLimit); put("frameGen", s.frameGen); put("frameGenQuality", s.frameGenQuality); put("audio", s.audio); put("renderApi", s.renderApi); put("present", s.present);put("lastApi", s.lastApi); put("icon", s.icon); put("created", s.created)
+        put("driver", s.driver); put("containerId", s.containerId); put("fex", s.fex); put("fpsLimit", s.fpsLimit); put("frameGen", s.frameGen); put("frameGenQuality", s.frameGenQuality); put("audio", s.audio); put("renderApi", s.renderApi); put("present", s.present);put("lastApi", s.lastApi); put("icon", s.icon); put("created", s.created)
         put("lastPlayed", s.lastPlayed); put("playSec", s.playSec); put("hudV", 1)
         put("gpu", s.gpu); put("gpuMemory", s.gpuMemory)
         if (s.components.isEmpty()) remove("components") else put("components", JSONObject(s.components))
@@ -199,7 +200,7 @@ object ShortcutStore {
             id = j.getString("id"), name = j.optString("name", j.getString("id")),
             exe = j.getString("exe"), args = j.optString("args", ""), env = env,
             arch = j.optString("arch", "auto"), resolution = j.optString("resolution", ""),
-            driver = j.optString("driver", ""), fex = j.optString("fex", ""), fpsLimit = j.optInt("fpsLimit", 0).takeIf { it in 1..1000 } ?: 0,
+            driver = j.optString("driver", ""), containerId = j.optString("containerId", ""), fex = j.optString("fex", ""), fpsLimit = j.optInt("fpsLimit", 0).takeIf { it in 1..1000 } ?: 0,
             frameGen = j.optInt("frameGen", 0).takeIf { it in 2..4 } ?: 0,
             frameGenQuality = j.optInt("frameGenQuality", 0).takeIf { it in 1..3 } ?: 0,
             audio = j.optString("audio", "").takeIf { a -> GameAudio.drivers.any { it.first == a } } ?: "", renderApi = RenderApi.norm(j.optString("renderApi", RenderApi.AUTO)), present = j.optString("present", ""), lastApi = j.optString("lastApi", ""),
@@ -264,7 +265,7 @@ object ShortcutStore {
     /** Fill in arch / icon for shortcuts created without them (CLI). Returns updated shortcut. */
     fun ensureMeta(ctx: Context, s: Shortcut): Shortcut {
         var n = s
-        val exe = resolveExe(ctx, s.exe, s.components)
+        val exe = resolveExe(ctx, s.exe, s.components, s.containerId)
         if (n.arch == "auto") PeInfo.arch(exe)?.let { n = n.copy(arch = it) }
         if (n.icon == "auto") {
             val png = PeInfo.iconPng(exe)
@@ -278,12 +279,25 @@ object ShortcutStore {
     }
 
     /** exe may be an Android path or a path on C:. Then the prefix of the Proton that [game] chooses comes first, and the original one second. */
-    fun resolveExe(ctx: Context, exe: String, game: Map<String, String> = emptyMap()): String {
-        val m = Regex("^([A-Za-z]):[\\\\/](.*)$").matchEntire(exe)
-        val p = if (m == null || !m.groupValues[1].equals("c", true)) exe
-        else ContainerManager.prefixesOf(ctx, game).map { File(it, ".wine/drive_c/" + m.groupValues[2].replace('\\', '/')) }
-            .let { l -> (l.firstOrNull { it.exists() } ?: l.last()).path }
-        return findExeIn(p) ?: p
+    /** The profile assigned to a shortcut, or the global selection when its id is blank/stale. */
+    fun containerForLaunch(ctx: Context, shortcut: Shortcut): String =
+        shortcut.containerId.takeIf { id -> id.isNotBlank() && ContainerRegistry.list(ctx).any { it.id == id } }
+            ?: ContainerRegistry.activeId(ctx)
+
+    /** Resolve C: paths against the per-game profile while preserving Proton's own per-version prefixes. */
+    fun resolveExe(ctx: Context, exe: String, game: Map<String, String> = emptyMap(), containerId: String? = null): String {
+        val resolve = {
+            val m = Regex("^([A-Za-z]):[\\\\/](.*)$").matchEntire(exe)
+            val p = if (m == null || !m.groupValues[1].equals("c", true)) exe
+            else ContainerManager.prefixesOf(ctx, game).map { File(it, ".wine/drive_c/" + m.groupValues[2].replace('\\', '/')) }
+                .let { l -> (l.firstOrNull { it.exists() } ?: l.last()).path }
+            findExeIn(p) ?: p
+        }
+        val selected = containerId?.takeIf { id ->
+            id.isNotBlank() && ContainerRegistry.list(ctx).any { it.id == id }
+        }
+        return if (selected == null) resolve()
+        else ContainerRegistry.withContainer(ctx, selected, resolve)
     }
 
     private val NOT_GAME = Regex("(?i)unins|setup|install|redist|vcredist|dxsetup|crash|report|updater|dotnet|handler|config")

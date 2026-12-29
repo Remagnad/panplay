@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -325,13 +326,21 @@ fun LauncherApp(
      * Lets the container follow its Proton, then calls [retry]: with true to start, with false when the update failed, so
      * that [canStart] asks at once. Any other reason not to start is shown. [page]: see [canStart].
      */
-    fun updateThen(confirmed: Boolean, game: Map<String, String>, page: (() -> Int)?, retry: (Boolean) -> Unit) {
+    fun updateThen(
+        confirmed: Boolean,
+        game: Map<String, String>,
+        page: (() -> Int)?,
+        retry: (Boolean) -> Unit,
+        containerId: String? = null
+    ) {
         if (!wineIdle()) return
         val id = page?.invoke()
         isWineRunning = true
         scope.launch(Dispatchers.IO) {
-            val why = ContainerManager.followProton(context, game, confirmed) { postLog(it) }
-            val failed = ContainerManager.updateFailed(context, game)
+            val (why, failed) = ContainerRegistry.withContainer(context, containerId) {
+                val updateWhy = ContainerManager.followProton(context, game, confirmed) { postLog(it) }
+                updateWhy to ContainerManager.updateFailed(context, game)
+            }
             mainHandler.post {
                 isWineRunning = ContainerManager.isRunning()
                 if (id != null && !SessionFlow.holds(id)) return@post // cancelled
@@ -349,19 +358,27 @@ fun LauncherApp(
      * a failed update. [game]: the game's component versions. [retry] repeats the start; it gets the new [anyway],
      * true = start without the update and do not ask. [page]: opens the loading page of a game, and gives its [SessionView.id].
      */
-    fun canStart(anyway: Boolean, game: Map<String, String>, page: (() -> Int)? = null, retry: (Boolean) -> Unit): Boolean {
+    fun canStart(
+        anyway: Boolean,
+        game: Map<String, String>,
+        page: (() -> Int)? = null,
+        retry: (Boolean) -> Unit,
+        containerId: String? = null
+    ): Boolean {
         if (!wineIdle()) { SessionFlow.drop(); return false }
-        noProton = ContainerManager.needsProton(context, game)
+        noProton = ContainerRegistry.withContainer(context, containerId) { ContainerManager.needsProton(context, game) }
         if (noProton) { SessionFlow.drop(); return false }
         if (anyway) return true
-        if (ContainerManager.updateFailed(context, game)) {
+        val failed = ContainerRegistry.withContainer(context, containerId) { ContainerManager.updateFailed(context, game) }
+        if (failed) {
             SessionFlow.drop()
             question = StartQuestion(Lang.s(R.string.start_not_updated_title), ContainerManager.UPDATE_FAILED.text, Lang.s(R.string.common_try_again),
-                onYes = { updateThen(true, game, page, retry) }, onSkip = { retry(true) })
+                onYes = { updateThen(true, game, page, retry, containerId) }, onSkip = { retry(true) })
             return false
         }
-        if (!ContainerManager.updatePending(context, game)) return true
-        updateThen(false, game, page, retry)
+        val pending = ContainerRegistry.withContainer(context, containerId) { ContainerManager.updatePending(context, game) }
+        if (!pending) return true
+        updateThen(false, game, page, retry, containerId)
         return false
     }
 
@@ -369,19 +386,32 @@ fun LauncherApp(
      * Runs [start] when everything is installed that a start of [exe] uses, else asks; [retry] is the start with what the user
      * chose. Also asks before the first start with another Proton, because not everything comes along. [page]: see [canStart].
      */
-    fun whenUsable(sc: Shortcut?, exe: String?, retry: (Shortcut?) -> Unit, page: (() -> Int)? = null, start: () -> Unit) {
+    fun whenUsable(
+        sc: Shortcut?,
+        exe: String?,
+        retry: (Shortcut?) -> Unit,
+        page: (() -> Int)? = null,
+        start: () -> Unit,
+        containerId: String? = null
+    ) {
         val id = page?.invoke()
         scope.launch {
             val opts = sc?.let { ShortcutStore.launchOptions(context, it) } ?: LaunchOptions()
-            if (withContext(Dispatchers.IO) { ContainerManager.hasOwnUsers(context, opts.components) }) {
+            if (withContext(Dispatchers.IO) {
+                ContainerRegistry.withContainer(context, containerId) { ContainerManager.hasOwnUsers(context, opts.components) }
+            }) {
                 if (id != null && !SessionFlow.holds(id)) return@launch // cancelled
                 SessionFlow.drop()
                 question = StartQuestion(Lang.s(R.string.start_own_users_title),
                     Lang.s(R.string.start_own_users_text, ProtonPrefix.USERS_FROM, Words(R.string.settings_title)),
                     Lang.s(R.string.start_own_users_move), onYes = {
                         scope.launch {
-                            val why = withContext(Dispatchers.IO) { runCatching { ContainerManager.moveOwnUsers(context, opts.components) }.exceptionOrNull() }
-                            if (why == null) whenUsable(sc, exe, retry, page, start) else {
+                            val why = withContext(Dispatchers.IO) {
+                                ContainerRegistry.withContainer(context, containerId) {
+                                    runCatching { ContainerManager.moveOwnUsers(context, opts.components) }.exceptionOrNull()
+                                }
+                            }
+                            if (why == null) whenUsable(sc, exe, retry, page, start, containerId) else {
                                 addLog("The folder was not moved: ${why.message}")
                                 android.widget.Toast.makeText(context, Lang.s(R.string.start_not_moved, why as? UserMessage ?: why.message), android.widget.Toast.LENGTH_LONG).show()
                             }
@@ -390,7 +420,10 @@ fun LauncherApp(
                 return@launch
             }
             val (problems, notice) = withContext(Dispatchers.IO) {
-                ComponentChoice.problems(context, opts, exe?.let { ShortcutStore.findExeIn(it) ?: it }) to ContainerManager.newPrefixNotice(context, opts.components)
+                ContainerRegistry.withContainer(context, containerId) {
+                    ComponentChoice.problems(context, opts, exe?.let { ShortcutStore.findExeIn(it) ?: it }) to
+                        ContainerManager.newPrefixNotice(context, opts.components)
+                }
             }
             if (id != null && !SessionFlow.holds(id)) return@launch // cancelled
             if (problems.isNotEmpty() || notice != null) SessionFlow.drop()
@@ -446,7 +479,13 @@ fun LauncherApp(
     }
 
     /** [window]: a game that needs Steam starts through Steam's normal window. */
-    fun startWineExe(exePath: String, sc: Shortcut?, signIn: Boolean = true, window: Boolean = false) {
+    fun startWineExe(
+        exePath: String,
+        sc: Shortcut?,
+        signIn: Boolean = true,
+        window: Boolean = false,
+        containerId: String? = sc?.let { ShortcutStore.containerForLaunch(context, it) }
+    ) {
         sc?.let { BuiltinTests.driverWarning(it, DriverManager.chosen(context, drivers, it.driver) ?: selectedDriver) }?.let {
             addLog(it.english)
             android.widget.Toast.makeText(context, it.text, android.widget.Toast.LENGTH_LONG).show()
@@ -458,6 +497,7 @@ fun LauncherApp(
         val session = SessionFlow.begin(name, sc)
         SessionFlow.started(session)
         scope.launch(Dispatchers.IO) {
+            ContainerRegistry.withContainer(context, containerId) {
             GameSession.starts.incrementAndGet()
             val startMs = System.currentTimeMillis()
             val launcherLog = StringBuffer()
@@ -471,6 +511,12 @@ fun LauncherApp(
             val noReport = SteamClient.isSteam(exePath) || SteamStart.needsSteam(context, exePath) // the logs can name the account: never a session report
             val gaming = PerfRecorder.gamingMode(context) || noReport // skips session report; wine run log still written
             try {
+                // A shortcut may target a new named profile. Initialize only this profile; setup preserves its files.
+                if (!ContainerManager.isSetup(context)) {
+                    mainHandler.post { addLog("Setting up Wine container before launching ${sc?.name ?: "game"}...") }
+                    ContainerManager.setup(context) { line -> postLog(line) }.getOrElse { throw it }
+                    mainHandler.post { addLog("Wine container setup complete.") }
+                }
                 // PanVK drives Mali kbase only; warn (not block, an imported driver may differ) when no Mali node exists.
                 if (!hasMali()) {
                     val w = Lang.en(R.string.start_no_mali)
@@ -521,13 +567,13 @@ fun LauncherApp(
                     question = StartQuestion(Lang.s(R.string.start_epic_title),
                         "${e.text}\n\n${Lang.s(R.string.start_epic_text)}",
                         Lang.s(if (e.signedOut) R.string.stores_sign_in else R.string.common_try_again),
-                        onYes = { if (e.signedOut) context.startActivity(Intent(context, EpicApi.signInPage)) else if (wineIdle()) startWineExe(exePath, sc) },
-                        onSkip = { if (wineIdle()) startWineExe(exePath, sc, signIn = false) })
+                        onYes = { if (e.signedOut) context.startActivity(Intent(context, EpicApi.signInPage)) else if (wineIdle()) startWineExe(exePath, sc, containerId = containerId) },
+                        onSkip = { if (wineIdle()) startWineExe(exePath, sc, signIn = false, containerId = containerId) })
                 }
             } catch (e: SteamNeeded) {
                 refused = true
                 mainHandler.post {
-                    val again = { if (wineIdle()) startWineExe(exePath, sc) }
+                    val again = { if (wineIdle()) startWineExe(exePath, sc, containerId = containerId) }
                     question = when (e.need) {
                         SteamNeeded.Need.ANSWER -> StartQuestion(SteamHost.TITLE, SteamHost.QUESTION, Lang.s(R.string.steam_host_allow),
                             onYes = { SteamHost.answer(context, true); again() }, skip = Lang.s(R.string.common_not_now), onSkip = { SteamHost.answer(context, false); again() })
@@ -538,7 +584,7 @@ fun LauncherApp(
                             onYes = { SteamClient.load(context); afterSteam = again })
                         SteamNeeded.Need.START -> StartQuestion(Lang.s(R.string.start_steam_title), e.text, Lang.s(R.string.start_steam_button), onYes = {
                             scope.launch { withContext(Dispatchers.IO) { SteamClient.entry(context) }?.let { if (wineIdle()) startWineExe(it.exe, it) } }
-                        }, onSkip = { if (wineIdle()) startWineExe(exePath, sc, signIn = false) })
+                        }, onSkip = { if (wineIdle()) startWineExe(exePath, sc, signIn = false, containerId = containerId) })
                     }
                 }
             } catch (t: Throwable) {
@@ -573,8 +619,8 @@ fun LauncherApp(
                         question = StartQuestion(Lang.s(R.string.start_failed_title), problem.text, problem.repair.label, onYes = {
                             when (problem.repair) {
                                 SteamHost.Repair.SIGN_IN -> context.startActivity(Intent(context, SteamApi.signInPage))
-                                SteamHost.Repair.AGAIN -> if (wineIdle()) startWineExe(exePath, sc)
-                                SteamHost.Repair.WINDOW -> if (wineIdle()) startWineExe(exePath, sc, window = true) // only this time: the page of the game has the lasting choice
+                                SteamHost.Repair.AGAIN -> if (wineIdle()) startWineExe(exePath, sc, containerId = containerId)
+                                SteamHost.Repair.WINDOW -> if (wineIdle()) startWineExe(exePath, sc, window = true, containerId = containerId) // only this time: the page of the game has the lasting choice
                             }
                         })
                     }
@@ -604,13 +650,20 @@ fun LauncherApp(
                     }
                 }
             }
+            }
         }
     }
 
     fun runWineExe(exePath: String, sc: Shortcut? = null, anyway: Boolean = false) {
-        val page = { SessionFlow.begin(sc?.name ?: File(exePath).nameWithoutExtension, sc) }
-        if (!canStart(anyway, sc?.components ?: emptyMap(), page) { runWineExe(exePath, sc, it) }) return
-        whenUsable(sc, exePath, { runWineExe(exePath, it, anyway) }, page) { startWineExe(exePath, sc) }
+        val containerId = sc?.let { ShortcutStore.containerForLaunch(context, it) }
+        val resolvedExe = sc?.let { ShortcutStore.resolveExe(context, it.exe, it.components, containerId) } ?: exePath
+        val page = { SessionFlow.begin(sc?.name ?: File(resolvedExe).nameWithoutExtension, sc) }
+        if (!canStart(anyway, sc?.components ?: emptyMap(), page, { runWineExe(resolvedExe, sc, it) }, containerId)) return
+        whenUsable(
+            sc, resolvedExe, { runWineExe(resolvedExe, it, anyway) }, page,
+            start = { startWineExe(resolvedExe, sc, containerId = containerId) },
+            containerId = containerId
+        )
     }
 
     fun startExplorer() {
@@ -619,6 +672,10 @@ fun LauncherApp(
         GameSession.set(null, "Wine Explorer")
         scope.launch(Dispatchers.IO) {
             try {
+                if (!ContainerManager.isSetup(context)) {
+                    mainHandler.post { addLog("Setting up Wine container before opening Explorer...") }
+                    ContainerManager.setup(context) { line -> postLog(line) }.getOrElse { throw it }
+                }
                 ContainerManager.runExplorer(context) { line ->
                     postLog(line)
                 }
@@ -725,7 +782,8 @@ fun LauncherApp(
                 exePickerLauncher.launch(arrayOf("*/*"))
             } else if (path.startsWith("__SC__:")) {
                 ShortcutStore.find(context, path.removePrefix("__SC__:"))?.let {
-                    runWineExe(ShortcutStore.resolveExe(context, it.exe, it.components), it)
+                    val containerId = ShortcutStore.containerForLaunch(context, it)
+                    runWineExe(ShortcutStore.resolveExe(context, it.exe, it.components, containerId), it)
                 }
             } else {
                 runWineExe(path)
@@ -832,7 +890,10 @@ fun LauncherApp(
         }
     }
 
-    fun runShortcut(sc: Shortcut, anyway: Boolean = false) = runExeWithPermission(ShortcutStore.resolveExe(context, sc.exe, sc.components), sc, anyway)
+    fun runShortcut(sc: Shortcut, anyway: Boolean = false): Unit {
+        val containerId = ShortcutStore.containerForLaunch(context, sc)
+        runExeWithPermission(ShortcutStore.resolveExe(context, sc.exe, sc.components, containerId), sc, anyway)
+    }
 
     // adb / script: LAUNCH_SHORTCUT intent extra (debug builds). Waits for container setup + idle Wine.
     val shortcutReq = ShortcutRequests.pending.value
@@ -1224,12 +1285,20 @@ fun LauncherApp(
     }
 
     val pages = rememberSaveableStateHolder() // the games keep their scroll position
+    var showContainerManager by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = showContainerManager) { showContainerManager = false }
     val covered = SessionFlow.view.collectAsState().value?.let { it.phase != SessionPhase.PLAYING } == true
     var again by remember { mutableStateOf<FirstStart?>(null) } // lost with the activity: then the settings are there again
     val pagesNow = if (first.open) first else again?.takeIf { it.open }
     if (pagesNow != null) FirstStartPages(pagesNow, remember { FirstPhone(context) }, logs) {
         if (!pagesNow.again) WhatsNew.markSeen(context)
         pagesNow.finish()
+    } else if (showContainerManager) {
+        ContainerFilesPage(
+            enabled = !wineBusy,
+            onOpenExplorer = { runExplorer() },
+            onSelectionChanged = { isContainerSetup = ContainerManager.isSetup(context) }
+        )
     } else Crossfade(SettingsView.open, if (covered) Modifier.clearAndSetSemantics {} else Modifier, label = "page") { settings ->
         if (!settings) pages.SaveableStateProvider("games") {
             GamesScreen(
@@ -1239,7 +1308,8 @@ fun LauncherApp(
                 runningName = running,
                 onStop = { stopWine() },
                 onLaunch = { runShortcut(it) },
-                onSettings = { SettingsView.open = true }
+                onSettings = { SettingsView.open = true },
+                onContainers = { showContainerManager = true }
             )
         } else SettingsPages(
             running = wineBusy,
@@ -1341,7 +1411,11 @@ fun LauncherApp(
                 "direct3d" -> Direct3dSettings(isDxvkEnabled, { toggleDxvk(it) }, isVkd3dEnabled, { toggleVkd3d(it) })
                 "hud" -> DxvkHudSettings()
                 "environment" -> WineEnvironment(isContainerSetup, isSettingUp, isWineRunning, running, installedComponents, selectedDriver, onStop = { stopWine() })
-                "container" -> ContainerFiles(enabled = !isWineRunning && !isSettingUp)
+                "container" -> ContainerFilesPage(
+                    enabled = !isWineRunning && !isSettingUp,
+                    onOpenExplorer = { runExplorer() },
+                    onSelectionChanged = { isContainerSetup = ContainerManager.isSetup(context) }
+                )
                 "tools" -> WineTools(
                     actionEnabled = wineReady,
                     onLaunchExplorer = { runExplorer() },
