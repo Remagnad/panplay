@@ -103,7 +103,6 @@ jobs:
             "build-tools;36.0.0" \
             "ndk;29.0.14206865" \
             "cmake;3.22.1"
-          yes | sdkmanager --licenses
           mkdir -p "$BUILD_DIR"
           python3 -m venv "$BUILD_DIR/build-tools"
           "$BUILD_DIR/build-tools/bin/pip" install --disable-pip-version-check --no-input \
