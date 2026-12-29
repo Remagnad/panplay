@@ -478,7 +478,13 @@ fun LauncherApp(
     }
 
     /** [window]: a game that needs Steam starts through Steam's normal window. */
-    fun startWineExe(exePath: String, sc: Shortcut?, signIn: Boolean = true, window: Boolean = false) {
+    fun startWineExe(
+        exePath: String,
+        sc: Shortcut?,
+        signIn: Boolean = true,
+        window: Boolean = false,
+        containerId: String? = sc?.let { ShortcutStore.containerForLaunch(context, it) }
+    ) {
         sc?.let { BuiltinTests.driverWarning(it, DriverManager.chosen(context, drivers, it.driver) ?: selectedDriver) }?.let {
             addLog(it.english)
             android.widget.Toast.makeText(context, it.text, android.widget.Toast.LENGTH_LONG).show()
@@ -490,6 +496,7 @@ fun LauncherApp(
         val session = SessionFlow.begin(name, sc)
         SessionFlow.started(session)
         scope.launch(Dispatchers.IO) {
+            ContainerRegistry.withContainer(context, containerId) {
             GameSession.starts.incrementAndGet()
             val startMs = System.currentTimeMillis()
             val launcherLog = StringBuffer()
@@ -503,6 +510,12 @@ fun LauncherApp(
             val noReport = SteamClient.isSteam(exePath) || SteamStart.needsSteam(context, exePath) // the logs can name the account: never a session report
             val gaming = PerfRecorder.gamingMode(context) || noReport // skips session report; wine run log still written
             try {
+                // A shortcut may target a new named profile. Initialize only this profile; setup preserves its files.
+                if (!ContainerManager.isSetup(context)) {
+                    mainHandler.post { addLog("Setting up Wine container before launching ${sc?.name ?: "game"}...") }
+                    ContainerManager.setup(context) { line -> postLog(line) }.getOrElse { throw it }
+                    mainHandler.post { addLog("Wine container setup complete.") }
+                }
                 // PanVK drives Mali kbase only; warn (not block, an imported driver may differ) when no Mali node exists.
                 if (!hasMali()) {
                     val w = Lang.en(R.string.start_no_mali)
@@ -605,8 +618,8 @@ fun LauncherApp(
                         question = StartQuestion(Lang.s(R.string.start_failed_title), problem.text, problem.repair.label, onYes = {
                             when (problem.repair) {
                                 SteamHost.Repair.SIGN_IN -> context.startActivity(Intent(context, SteamApi.signInPage))
-                                SteamHost.Repair.AGAIN -> if (wineIdle()) startWineExe(exePath, sc)
-                                SteamHost.Repair.WINDOW -> if (wineIdle()) startWineExe(exePath, sc, window = true) // only this time: the page of the game has the lasting choice
+                                SteamHost.Repair.AGAIN -> if (wineIdle()) startWineExe(exePath, sc, containerId = containerId)
+                                SteamHost.Repair.WINDOW -> if (wineIdle()) startWineExe(exePath, sc, window = true, containerId = containerId) // only this time: the page of the game has the lasting choice
                             }
                         })
                     }
@@ -636,13 +649,20 @@ fun LauncherApp(
                     }
                 }
             }
+            }
         }
     }
 
     fun runWineExe(exePath: String, sc: Shortcut? = null, anyway: Boolean = false) {
-        val page = { SessionFlow.begin(sc?.name ?: File(exePath).nameWithoutExtension, sc) }
-        if (!canStart(anyway, sc?.components ?: emptyMap(), page) { runWineExe(exePath, sc, it) }) return
-        whenUsable(sc, exePath, { runWineExe(exePath, it, anyway) }, page) { startWineExe(exePath, sc) }
+        val containerId = sc?.let { ShortcutStore.containerForLaunch(context, it) }
+        val resolvedExe = sc?.let { ShortcutStore.resolveExe(context, it.exe, it.components, containerId) } ?: exePath
+        val page = { SessionFlow.begin(sc?.name ?: File(resolvedExe).nameWithoutExtension, sc) }
+        if (!canStart(anyway, sc?.components ?: emptyMap(), page, { runWineExe(resolvedExe, sc, it) }, containerId)) return
+        whenUsable(
+            sc, resolvedExe, { runWineExe(resolvedExe, it, anyway) }, page,
+            start = { startWineExe(resolvedExe, sc, containerId = containerId) },
+            containerId = containerId
+        )
     }
 
     fun startExplorer() {
