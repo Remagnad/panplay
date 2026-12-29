@@ -4,7 +4,7 @@ set -eu
 
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(CDPATH= cd -- "$HERE/.." && pwd)
-OUT=${DX12_ASSETS_DIR:-$ROOT/.ci/dx12-test-assets\}
+OUT=${DX12_ASSETS_DIR:-$ROOT/.ci/dx12-test-assets}
 FILE=SquidRoom.bin
 SHA256=02c3d5421b4d4714971bd34e5416e9de619f993510da4c66192b15653858e0aa
 URL=https://raw.githubusercontent.com/microsoft/DirectX-Graphics-Samples/0f86e460bec17ed5231549748599a91ca5093132/Samples/Desktop/D3D12Multithreading/src/SquidRoom.bin
