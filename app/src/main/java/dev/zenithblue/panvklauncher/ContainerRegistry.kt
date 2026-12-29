@@ -24,9 +24,9 @@ object ContainerRegistry {
 
     fun ensure(context: Context) = synchronized(lock) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val root = File(context.filesDir, "containers")
+        val root = File(context.filesDir, "wine-profiles")
         if (!root.isDirectory && !root.mkdirs()) {
-            throw IOException("Cannot create containers directory: ${root.absolutePath}")
+            throw IOException("Cannot create Wine profiles directory: ${root.absolutePath}")
         }
 
         var profiles = readProfiles(prefs.getString(KEY_PROFILES, null))
@@ -112,7 +112,7 @@ object ContainerRegistry {
         require(id.matches(Regex("[a-zA-Z0-9_-]{1,64}"))) { "Invalid container ID" }
         val known = list(context).any { it.id == id }
         require(known) { "Unknown container: $id" }
-        return File(File(context.filesDir, "containers"), id)
+        return File(File(context.filesDir, "wine-profiles"), id)
     }
 
     fun select(context: Context, id: String) {
@@ -132,7 +132,7 @@ object ContainerRegistry {
                 "A container with this name already exists"
             }
             val profile = ContainerProfile(UUID.randomUUID().toString().replace("-", ""), clean)
-            val dir = File(File(context.filesDir, "containers"), profile.id)
+            val dir = File(File(context.filesDir, "wine-profiles"), profile.id)
             if (!dir.mkdirs()) throw IOException("Could not create container directory")
             saveProfiles(prefs, profiles + profile)
             return profile
@@ -160,7 +160,7 @@ object ContainerRegistry {
             val profiles = readProfiles(prefs.getString(KEY_PROFILES, null))
             val target = profiles.firstOrNull { it.id == id } ?: return "Container not found"
             if (profiles.size <= 1) return "The last container cannot be deleted"
-            val dir = File(File(context.filesDir, "containers"), id)
+            val dir = File(File(context.filesDir, "wine-profiles"), id)
             if (dir.exists() && !deleteTree(dir)) return "Could not remove container files"
             val remaining = profiles.filterNot { it.id == id }
             saveProfiles(prefs, remaining)
