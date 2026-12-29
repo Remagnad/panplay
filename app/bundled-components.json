@@ -43,7 +43,7 @@
     },
     {
       "file": "Mesa-Zink-26.2.4-1.wcp",
-      "sha256": "46707d28e71eaa9c5a75897b75b411a1eddb10182ca02746a37c9d79f21bcf00",
+      "sha256": "830da891652a67916219d976aa7a77b2eeb76066905f14556d92fe10333516c6",
       "build": "scripts/build-mesa-zink.sh"
     },
     {
