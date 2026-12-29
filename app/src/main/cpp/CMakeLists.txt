@@ -69,3 +69,71 @@ add_library(memfdshim SHARED
 )
 target_compile_options(memfdshim PRIVATE -O2 -fvisibility=hidden)
 target_link_options(memfdshim PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,--as-needed")
+
+# Archive backend: libarchive + XZ Utils, built for the Android NDK ABI.
+# Only the C library is linked; PanPlay keeps its own Compose file-manager UI.
+include(FetchContent)
+
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+
+set(XZ_NLS OFF CACHE BOOL "" FORCE)
+set(XZ_DOC OFF CACHE BOOL "" FORCE)
+set(XZ_TOOL_XZ OFF CACHE BOOL "" FORCE)
+set(XZ_TOOL_XZDEC OFF CACHE BOOL "" FORCE)
+set(XZ_TOOL_LZMADEC OFF CACHE BOOL "" FORCE)
+set(XZ_TOOL_LZMAINFO OFF CACHE BOOL "" FORCE)
+set(XZ_TOOL_SYMLINKS OFF CACHE BOOL "" FORCE)
+set(XZ_TOOL_SCRIPTS OFF CACHE BOOL "" FORCE)
+set(XZ_SMALL ON CACHE BOOL "" FORCE)
+FetchContent_Declare(panplay_xz
+    # Use the official XZ Utils release asset; tukaani.org returned HTTP 404 in CI.
+    URL https://github.com/tukaani-project/xz/releases/download/v5.8.4/xz-5.8.4.tar.xz
+    URL_HASH SHA256=4ce24038fd4221e0d13bc1a2de7a4db56e90b92b3bf75321f6c14be73f65de4b
+)
+FetchContent_MakeAvailable(panplay_xz)
+
+# Expose the bundled XZ target to libarchive without running the host-oriented
+# FindLibLZMA module's CHECK_LIBRARY_EXISTS probes against a CMake target alias.
+if(NOT TARGET LibLZMA::LibLZMA)
+    add_library(LibLZMA::LibLZMA ALIAS liblzma)
+endif()
+list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")
+
+set(ENABLE_OPENSSL OFF CACHE BOOL "" FORCE)
+set(ENABLE_MBEDTLS OFF CACHE BOOL "" FORCE)
+set(ENABLE_NETTLE OFF CACHE BOOL "" FORCE)
+set(ENABLE_LZMA ON CACHE BOOL "" FORCE)
+set(ENABLE_ZLIB ON CACHE BOOL "" FORCE)
+set(ENABLE_BZip2 OFF CACHE BOOL "" FORCE)
+set(ENABLE_ZSTD OFF CACHE BOOL "" FORCE)
+set(ENABLE_LZ4 OFF CACHE BOOL "" FORCE)
+set(ENABLE_LZO OFF CACHE BOOL "" FORCE)
+set(ENABLE_LIBXML2 OFF CACHE BOOL "" FORCE)
+set(ENABLE_BSDXML OFF CACHE BOOL "" FORCE)
+set(ENABLE_EXPAT OFF CACHE BOOL "" FORCE)
+set(ENABLE_PCREPOSIX OFF CACHE BOOL "" FORCE)
+set(ENABLE_PCRE2POSIX OFF CACHE BOOL "" FORCE)
+set(ENABLE_XATTR OFF CACHE BOOL "" FORCE)
+set(ENABLE_ACL OFF CACHE BOOL "" FORCE)
+set(ENABLE_ICONV OFF CACHE BOOL "" FORCE)
+set(ENABLE_TEST OFF CACHE BOOL "" FORCE)
+set(ENABLE_TAR OFF CACHE BOOL "" FORCE)
+set(ENABLE_CPIO OFF CACHE BOOL "" FORCE)
+set(ENABLE_CAT OFF CACHE BOOL "" FORCE)
+set(ENABLE_UNZIP OFF CACHE BOOL "" FORCE)
+set(ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+
+FetchContent_Declare(panplay_libarchive
+    GIT_REPOSITORY https://github.com/libarchive/libarchive.git
+    # Signed upstream v3.8.11 tag resolves to this immutable commit.
+    GIT_TAG 03036ffa409a2aa1c5bbad35be2202641a040fda
+    GIT_SHALLOW FALSE
+)
+FetchContent_MakeAvailable(panplay_libarchive)
+
+add_library(panarchive SHARED
+    archive_jni.c
+)
+target_compile_options(panarchive PRIVATE -O2 -fvisibility=hidden -Wall -Wextra)
+target_link_options(panarchive PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,--as-needed")
+target_link_libraries(panarchive PRIVATE archive_static log)
