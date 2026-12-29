@@ -671,6 +671,10 @@ fun LauncherApp(
         GameSession.set(null, "Wine Explorer")
         scope.launch(Dispatchers.IO) {
             try {
+                if (!ContainerManager.isSetup(context)) {
+                    mainHandler.post { addLog("Setting up Wine container before opening Explorer...") }
+                    ContainerManager.setup(context) { line -> postLog(line) }.getOrElse { throw it }
+                }
                 ContainerManager.runExplorer(context) { line ->
                     postLog(line)
                 }
