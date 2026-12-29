@@ -4,6 +4,7 @@ import android.app.Activity
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.view.ContextThemeWrapper
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -96,10 +97,12 @@ class XServerActivity : ComponentActivity() {
         view.setSmall(UiPrefs.lessMemory(this))
         view.setFullscreen(Stretch.on) // this activity may be a new one in the same session
         val pad = TouchpadView(this, xs)
+        view.setPointerIconUpdateListener(pad::refreshNativePointerIcon)
         touchMode = TouchInputPrefs.get(this)
         pad.setTouchMode(touchMode)
         val overlay = TouchOverlayView(this)
         overlay.touchpad = pad
+        pad.setPointerIconTarget(overlay)
         // Only the menu icon shows when a hardware pad is attached; four-finger tap toggles.
         // Game loop (Firebase): collapsed too, so screenshots and the video show the game and the HUD only.
         overlay.hidden = GamepadBridge.physicalConnected() && !ControllerSlots.touchFixed || GameLoop.active
@@ -148,6 +151,7 @@ class XServerActivity : ComponentActivity() {
         root.addView(sessionPages(this, ::closeMenu) { pad.requestFocus() }, FrameLayout.LayoutParams(-1, -1))
         root.addView(epicPageNotice(glass, view) { menuOpen }, FrameLayout.LayoutParams(0, 0)) // a dialog window, like the menu
         setContentView(root)
+        pad.initializePointerIcon()
         xView = view
         touchpad = pad
         this.overlay = overlay
@@ -317,6 +321,10 @@ class XServerActivity : ComponentActivity() {
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         val a = event.actionMasked
+        if (!event.isFromSource(InputDevice.SOURCE_MOUSE) &&
+            (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_POINTER_DOWN)) {
+            touchpad?.useTouchCursor()
+        }
         // Never where: the position is the key on an on-screen keyboard inside the game window.
         if (a != MotionEvent.ACTION_MOVE) XLog.log("android touch ${MotionEvent.actionToString(event.action)} src=0x${Integer.toHexString(event.source)} tool=${event.getToolType(0)} btn=${event.buttonState}")
         return super.dispatchTouchEvent(event)

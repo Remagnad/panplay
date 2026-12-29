@@ -185,18 +185,21 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
     public void onMapWindow(Window window) {
         xServerView.queueEvent(this::updateScene);
         xServerView.requestRender();
+        xServerView.refreshPointerIcon();
     }
 
     @Override
     public void onUnmapWindow(Window window) {
         xServerView.queueEvent(this::updateScene);
         xServerView.requestRender();
+        xServerView.refreshPointerIcon();
     }
 
     @Override
     public void onChangeWindowZOrder(Window window) {
         xServerView.queueEvent(this::updateScene);
         xServerView.requestRender();
+        xServerView.refreshPointerIcon();
     }
 
     @Override
@@ -258,7 +261,10 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
 
     @Override
     public void onUpdateWindowAttributes(Window window, Bitmask mask) {
-        if (mask.isSet(WindowAttributes.FLAG_CURSOR)) xServerView.requestRender();
+        if (mask.isSet(WindowAttributes.FLAG_CURSOR)) {
+            xServerView.requestRender();
+            xServerView.refreshPointerIcon();
+        }
     }
 
     @Override
@@ -471,12 +477,18 @@ public class GLRenderer implements GLSurfaceView.Renderer, WindowManager.OnWindo
     }
 
     public void setCursorVisible(boolean cursorVisible) {
+        if (this.cursorVisible == cursorVisible) return;
         this.cursorVisible = cursorVisible;
         xServerView.requestRender();
     }
 
     public boolean isCursorVisible() {
         return cursorVisible;
+    }
+
+    /** Notify Android that the active X11 cursor may have changed. */
+    public void refreshPointerIcon() {
+        xServerView.refreshPointerIcon();
     }
 
     public boolean isScreenOffsetYRelativeToCursor() {

@@ -60,7 +60,11 @@ public class InputDeviceManager implements Pointer.OnPointerMotionListener, Keyb
 
     private void updatePointWindow() {
         Window pointWindow = xServer.windowManager.findPointWindow(xServer.pointer.getClampedX(), xServer.pointer.getClampedY());
-        this.pointWindow = pointWindow != null ? pointWindow : xServer.windowManager.rootWindow;
+        Window nextPointWindow = pointWindow != null ? pointWindow : xServer.windowManager.rootWindow;
+        if (this.pointWindow != nextPointWindow) {
+            this.pointWindow = nextPointWindow;
+            if (xServer.getRenderer() != null) xServer.getRenderer().refreshPointerIcon();
+        }
     }
 
     public Window getPointWindow() {

@@ -19,6 +19,7 @@ public class XServerView extends GLSurfaceView {
     private final GLRenderer renderer;
     private final XServer xServer;
     private boolean small;
+    private volatile Runnable pointerIconUpdateListener;
 
     public XServerView(Context context, XServer xServer) {
         super(context);
@@ -44,6 +45,18 @@ public class XServerView extends GLSurfaceView {
 
     public GLRenderer getRenderer() {
         return renderer;
+    }
+
+    public void setPointerIconUpdateListener(Runnable listener) {
+        pointerIconUpdateListener = listener;
+    }
+
+    /** X11 changes can originate on server threads; update the Android pointer on the UI thread. */
+    public void refreshPointerIcon() {
+        post(() -> {
+            Runnable listener = pointerIconUpdateListener;
+            if (listener != null) listener.run();
+        });
     }
 
     /** panvk-launcher: the surface gets the size of the X screen and the system scales it to the view: smaller buffers. */
