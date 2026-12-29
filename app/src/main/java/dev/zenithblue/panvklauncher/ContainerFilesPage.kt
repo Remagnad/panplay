@@ -21,6 +21,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,19 +70,6 @@ fun ContainerFilesPage(
     if (open != null) {
         val directory = remember(open.id) { ContainerRegistry.directory(context, open.id) }
         Column(Modifier.fillMaxSize()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = { fileProfile = null }) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = Lang.s(R.string.common_back))
-                }
-                Spacer(Modifier.width(4.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(open.name, style = MaterialTheme.typography.titleMedium)
-                    Text("Container file manager", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
             ContainerFileManagerScreen(
                 containerName = open.name,
                 containerDir = directory,
@@ -150,7 +138,7 @@ fun ContainerFilesPage(
                 onSelectionChanged()
                 report(message)
             },
-            footer = { OldContainerList(enabled = enabled) }
+            footer = { key(activeId) { OldContainerList(enabled = enabled) } }
         )
     }
 }
