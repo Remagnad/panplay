@@ -1,15 +1,21 @@
 name: Android APK
 
 on:
+  # Full validation is reserved for main and PRs. Feature/update branches can
+  # be built on demand from the Actions tab without paying for the full test suite.
   push:
     branches:
       - main
-      - "fix/**"
-      - "update/**"
   pull_request:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      run_unit_tests:
+        description: "Run the complete unit-test suite after building (leave disabled for quick device testing)."
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -298,6 +304,7 @@ jobs:
           echo "built=true" >> "$GITHUB_OUTPUT"
 
       - name: Run unit tests
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_unit_tests }}
         run: |
           ./gradlew --no-daemon --stacktrace \
             :app:testDebugUnitTest \
@@ -305,8 +312,12 @@ jobs:
             -PcomponentsDir="$COMPONENTS_DIR" \
             -Pdx12AssetsDir="$BUILD_DIR/dx12-test-assets"
 
+      - name: Skip unit tests for quick manual build
+        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.run_unit_tests }}
+        run: echo "Quick build selected: APK assembled; full unit-test suite skipped."
+
       - name: Upload unit test reports
-        if: always()
+        if: ${{ always() && (github.event_name != 'workflow_dispatch' || inputs.run_unit_tests) }}
         uses: actions/upload-artifact@v7
         with:
           name: panplay-test-reports-${{ github.run_number }}-${{ github.run_attempt }}
