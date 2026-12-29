@@ -1,0 +1,335 @@
+name: PanPlay Quick APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag, or commit to build"
+        required: true
+        type: string
+        default: "update/upstream-panplay-1.4.1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build full PanPlay APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      COMPONENTS_DIR: ${{ github.workspace }}/.ci/components
+      BUILD_DIR: ${{ github.workspace }}/.ci/build
+      BUILD_JOBS: "2"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ""
+
+      - name: Configure persistent APK signing key
+        id: signing
+        env:
+          PANPLAY_DEBUG_KEYSTORE_BASE64: ${{ secrets.PANPLAY_DEBUG_KEYSTORE_BASE64 }}
+          PANPLAY_DEBUG_KEYSTORE_PASSWORD: ${{ secrets.PANPLAY_DEBUG_KEYSTORE_PASSWORD }}
+          PANPLAY_DEBUG_KEY_ALIAS: ${{ secrets.PANPLAY_DEBUG_KEY_ALIAS }}
+          PANPLAY_DEBUG_KEY_PASSWORD: ${{ secrets.PANPLAY_DEBUG_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          names=(PANPLAY_DEBUG_KEYSTORE_BASE64 PANPLAY_DEBUG_KEYSTORE_PASSWORD PANPLAY_DEBUG_KEY_ALIAS PANPLAY_DEBUG_KEY_PASSWORD)
+          present=0
+          for name in "${names[@]}"; do
+            if [ -n "${!name}" ]; then present=$((present + 1)); fi
+          done
+          if [ "$present" -eq 0 ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Persistent APK signing key is not configured; the build can run, but no installable APK will be published."
+            exit 0
+          fi
+          if [ "$present" -ne "${#names[@]}" ]; then
+            echo "::error::Configure all four PANPLAY_DEBUG_KEY_* secrets together."
+            exit 1
+          fi
+          KEYSTORE="$HOME/.android/panplay-debug.p12"
+          mkdir -p "$HOME/.android"
+          printf '%s' "$PANPLAY_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          keytool -list -storetype PKCS12 -keystore "$KEYSTORE" \
+            -storepass "$PANPLAY_DEBUG_KEYSTORE_PASSWORD" -alias "$PANPLAY_DEBUG_KEY_ALIAS" >/dev/null
+          {
+            echo "PANPLAY_KEYSTORE_FILE=$KEYSTORE"
+            echo "PANPLAY_KEYSTORE_PASSWORD=$PANPLAY_DEBUG_KEYSTORE_PASSWORD"
+            echo "PANPLAY_KEY_ALIAS=$PANPLAY_DEBUG_KEY_ALIAS"
+            echo "PANPLAY_KEY_PASSWORD=$PANPLAY_DEBUG_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+
+      - name: Validate build script syntax
+        run: |
+          set -euo pipefail
+          find scripts -type f -name '*.sh' -exec sh -n {} +
+          python3 - <<'PY'
+          from pathlib import Path
+          for path in sorted(Path("scripts").rglob("*.py")):
+              compile(path.read_text(encoding="utf-8"), str(path), "exec")
+              print(f"OK Python syntax: {path}")
+          PY
+
+      - name: Validate component manifest and build pins
+        run: python3 scripts/check-components.py validate
+
+      - name: Install Android and cross-build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential autoconf automake libtool gettext pkg-config \
+            cmake ninja-build glslang-tools bison flex nasm yasm \
+            git curl wget ca-certificates unzip zip tar xz-utils zstd \
+            python3 python3-pip python3-venv \
+            libffi-dev libcap-dev libdbus-1-dev libglib2.0-dev \
+            libxml2-dev libssl-dev libzstd-dev liblz4-dev \
+            libncurses-dev libedit-dev libcurl4-openssl-dev \
+            libxcb1-dev libxcb-randr0-dev libxcb-dri3-dev libxcb-present-dev \
+            libxcb-shm0-dev libxcb-sync-dev libxcb-xfixes0-dev libxcb-glx0-dev libxcb-dri2-0-dev \
+            libx11-dev libx11-xcb-dev libxshmfence-dev libxrandr-dev libxfixes-dev \
+            libxext-dev libxxf86vm-dev libgl-dev mesa-common-dev x11proto-dev libxkbcommon-dev
+          sdkmanager --install \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;29.0.14206865" \
+            "cmake;3.22.1"
+          mkdir -p "$BUILD_DIR"
+          python3 -m venv "$BUILD_DIR/build-tools"
+          "$BUILD_DIR/build-tools/bin/pip" install --disable-pip-version-check --no-input \
+            "meson==1.4.2" "packaging==24.2" "Mako==1.3.10" "PyYAML==6.0.2"
+          echo "$BUILD_DIR/build-tools/bin" >> "$GITHUB_PATH"
+          "$BUILD_DIR/build-tools/bin/meson" --version
+
+      - name: Restore compiled component cache
+        id: component-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .ci/components
+            app/src/main/assets/deps/wow64/wowbox64.dll
+          key: panplay-components-${{ runner.os }}-${{ hashFiles('scripts/components.env', 'scripts/*.sh', 'scripts/*.py', 'runtimes/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            panplay-components-${{ runner.os }}-${{ hashFiles('scripts/components.env', 'scripts/*.sh', 'scripts/*.py', 'runtimes/**') }}-
+
+      - name: Restore compiler and Gradle workspace cache
+        id: work-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .ci/build
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: panplay-work-${{ runner.os }}-${{ hashFiles('scripts/components.env', 'scripts/*.sh', 'scripts/*.py', 'runtimes/**', 'app/build.gradle.kts', 'build.gradle.kts', 'settings.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            panplay-work-${{ runner.os }}-${{ hashFiles('scripts/components.env', 'scripts/*.sh', 'scripts/*.py', 'runtimes/**', 'app/build.gradle.kts', 'build.gradle.kts', 'settings.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}-
+
+      - name: Fetch prebuilt rootfs and Proton
+        run: |
+          mkdir -p "$COMPONENTS_DIR" "$BUILD_DIR"
+          OUT="$COMPONENTS_DIR" sh scripts/fetch-launcher-components.sh
+
+      - name: Build FEX ARM64EC and WOW64
+        run: |
+          if python3 scripts/check-components.py check-build scripts/build-fex-windows.sh "$COMPONENTS_DIR"; then
+            echo "Using checksum-verified FEX WCP from cache"
+          else
+            OUT="$COMPONENTS_DIR" WORK="$BUILD_DIR/components-build" JOBS="$BUILD_JOBS" \
+              sh scripts/build-fex-windows.sh
+          fi
+
+      - name: Build DXVK and VKD3D-Proton
+        run: |
+          if python3 scripts/check-components.py check-build scripts/build-dxvk.sh "$COMPONENTS_DIR"; then
+            echo "Using checksum-verified DXVK and VKD3D WCPs from cache"
+          else
+            OUT="$COMPONENTS_DIR" WORK="$BUILD_DIR/components-build" JOBS="$BUILD_JOBS" \
+              sh scripts/build-dxvk.sh
+          fi
+
+      - name: Build Box64 WOW64 support
+        run: |
+          DLL=app/src/main/assets/deps/wow64/wowbox64.dll
+          if python3 scripts/check-components.py check-build scripts/build-box64-wow64.sh "$COMPONENTS_DIR" && test -s "$DLL"; then
+            echo "Using checksum-verified Box64 WCP and WOW64 DLL from cache"
+          else
+            OUT="$GITHUB_WORKSPACE/app/src/main/assets/deps/wow64" \
+            OUT_WCP="$COMPONENTS_DIR" WORK="$BUILD_DIR/components-build" JOBS="$BUILD_JOBS" \
+              sh scripts/build-box64-wow64.sh
+          fi
+
+      - name: Build PulseAudio and ALSA Android components
+        run: |
+          if python3 scripts/check-components.py check-build scripts/build-audio.sh "$COMPONENTS_DIR"; then
+            echo "Using checksum-verified audio WCPs from cache"
+          else
+            OUT="$COMPONENTS_DIR" WORK="$BUILD_DIR/audio" JOBS="$BUILD_JOBS" \
+              NDK="$ANDROID_HOME/ndk/29.0.14206865" sh scripts/build-audio.sh
+          fi
+
+      - name: Build Mesa Zink OpenGL component
+        run: |
+          NDK="$ANDROID_HOME/ndk/29.0.14206865"
+          if ! python3 scripts/check-components.py check-build scripts/build-mesa-zink.sh "$COMPONENTS_DIR"; then
+            sh scripts/build-android-deps.sh \
+              --api 29 --ndk "$NDK" \
+              --work "$BUILD_DIR/libdrm" --out "$BUILD_DIR/android-deps"
+            OUT="$COMPONENTS_DIR" WORK="$BUILD_DIR/mesa-zink" JOBS="$BUILD_JOBS" \
+              NDK="$NDK" DRM_PCDIR="$BUILD_DIR/android-deps/lib/pkgconfig" \
+              sh scripts/build-mesa-zink.sh
+          else
+            echo "Using checksum-verified Mesa Zink WCP from cache"
+          fi
+
+      - name: Build MangoHud Vulkan overlay
+        run: |
+          if python3 scripts/check-components.py check-build scripts/build-mangohud.sh "$COMPONENTS_DIR"; then
+            echo "Using checksum-verified MangoHud WCP from cache"
+          else
+            OUT="$COMPONENTS_DIR" WORK="$BUILD_DIR/mangohud" JOBS="$BUILD_JOBS" \
+              NDK="$ANDROID_HOME/ndk/29.0.14206865" sh scripts/build-mangohud.sh
+          fi
+
+      - name: Pin generated component checksums
+        run: python3 scripts/check-components.py pin-generated "$COMPONENTS_DIR"
+
+      - name: Verify all component archives and Box64 payload
+        run: |
+          python3 scripts/check-components.py verify "$COMPONENTS_DIR" \
+            --wow64-dll app/src/main/assets/deps/wow64/wowbox64.dll
+          python3 - "$COMPONENTS_DIR" <<'PY'
+          import json, pathlib, subprocess, sys, tarfile
+          root = pathlib.Path(sys.argv[1])
+          components = json.load(open("app/bundled-components.json"))["components"]
+          def inspect(name, required):
+              path = root / name
+              proc = subprocess.Popen(["zstd", "-dc", str(path)], stdout=subprocess.PIPE)
+              try:
+                  with tarfile.open(fileobj=proc.stdout, mode="r|") as archive:
+                      entries = {member.name.removeprefix("./") for member in archive}
+              finally:
+                  proc.stdout.close()
+              code = proc.wait()
+              if code:
+                  raise SystemExit(f"zstd failed while reading {name}: {code}")
+              missing = sorted(set(required) - entries)
+              if missing:
+                  raise SystemExit(f"{name} is missing: {', '.join(missing)}")
+              print(f"OK archive layout {name}")
+          for component in components:
+              name = component["file"]
+              if name.startswith("fexcore-"):
+                  inspect(name, [
+                      "profile.json",
+                      "wine/aarch64-windows/libarm64ecfex.dll",
+                      "wine/aarch64-windows/libwow64fex.dll",
+                  ])
+              elif name.startswith("dxvk-"):
+                  inspect(name, [
+                      "profile.json",
+                      *[f"{arch}/{dll}" for arch in ("system32", "syswow64")
+                        for dll in ("d3d8.dll", "d3d9.dll", "d3d10core.dll", "d3d11.dll", "dxgi.dll")],
+                  ])
+              elif name.startswith("vkd3d-"):
+                  inspect(name, [
+                      "profile.json",
+                      *[f"{arch}/{dll}" for arch in ("system32", "syswow64")
+                        for dll in ("d3d12.dll", "d3d12core.dll")],
+                  ])
+              elif name.startswith("box64-"):
+                  inspect(name, ["profile.json", "system32/wowbox64.dll"])
+              elif name.startswith("PulseAudio-"):
+                  inspect(name, [
+                      "profile.json", "bin/pulseaudio", "bin/pactl", "lib/libpulse.so",
+                      "lib/modules/module-native-protocol-unix.so",
+                      "lib/modules/module-aaudio-sink.so",
+                  ])
+              elif name.startswith("ALSA-"):
+                  inspect(name, [
+                      "profile.json", "lib/libasound.so",
+                      "lib/alsa-lib/libasound_module_pcm_aaudio.so",
+                  ])
+              elif name.startswith("Mesa-Zink-"):
+                  inspect(name, [
+                      "profile.json", "lib/libEGL.so.1", "lib/libGLESv2.so.2",
+                      "lib/libGLESv1_CM.so.1", "lib/dri/zink_dri.so",
+                  ])
+              elif name.startswith("MangoHud-"):
+                  inspect(name, ["profile.json", "lib/libMangoHud.so"])
+          PY
+
+      - name: Fetch pinned D3D12 Multithreading test data
+        run: OUT="$BUILD_DIR/dx12-test-assets" sh scripts/fetch-dx12-test-assets.sh
+
+      - name: Assemble full APK
+        id: apk
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --stacktrace \
+            :app:assembleDebug \
+            -PbundleComponents=true \
+            -PcomponentsDir="$COMPONENTS_DIR" \
+            -Pdx12AssetsDir="$BUILD_DIR/dx12-test-assets"
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          echo "Full APK size:"
+          ls -lh "$APK"
+          python3 scripts/check-components.py verify-apk "$APK"
+          echo "built=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload full APK
+        if: always() && steps.signing.outputs.configured == 'true' && steps.apk.outputs.built == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: panplay-full-debug-${{ github.sha }}
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Skip publishing APK until persistent signing is configured
+        if: always() && steps.signing.outputs.configured != 'true' && steps.apk.outputs.built == 'true'
+        run: |
+          echo "The APK was assembled, but it was not uploaded because the persistent signing key is not configured."
+          echo "Configure the four PANPLAY_DEBUG_KEY_* repository Actions secrets to publish the installable APK."
+
+      - name: Save component cache, even after a failed build
+        if: always() && steps.component-cache.outcome == 'success'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: |
+            .ci/components
+            app/src/main/assets/deps/wow64/wowbox64.dll
+          key: panplay-components-${{ runner.os }}-${{ hashFiles('scripts/components.env', 'scripts/*.sh', 'scripts/*.py', 'runtimes/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Save compiler and Gradle workspace, even after a failed build
+        if: always() && steps.work-cache.outcome == 'success'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: |
+            .ci/build
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: panplay-work-${{ runner.os }}-${{ hashFiles('scripts/components.env', 'scripts/*.sh', 'scripts/*.py', 'runtimes/**', 'app/build.gradle.kts', 'build.gradle.kts', 'settings.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}-${{ github.run_id }}-${{ github.run_attempt }}
