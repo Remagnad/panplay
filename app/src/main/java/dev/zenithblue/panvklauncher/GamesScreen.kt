@@ -193,7 +193,7 @@ fun GamesScreen(
     LaunchedEffect(games) {
         missing = withContext(Dispatchers.IO) {
             if (!StorageAccess.granted(ctx) || StoreDemo.on) emptySet()
-            else games.filter { !java.io.File(ShortcutStore.resolveExe(ctx, it.exe, it.components)).isFile }.map { it.id }.toSet()
+            else games.filter { !java.io.File(ShortcutStore.resolveExe(ctx, it.exe, it.components, it.containerId)).isFile }.map { it.id }.toSet()
         }
     }
     // Missing ones go last (stable sort), so "Show missing" reveals them in view instead of above the scroll anchor.
@@ -206,7 +206,7 @@ fun GamesScreen(
 
     // Games whose exe matches a controller preset (e.g. MiSide.exe) get that preset as their own editable file.
     LaunchedEffect(games) {
-        withContext(Dispatchers.IO) { games.forEach { ControllerConfig.attachPreset(ctx, it.id, ShortcutStore.resolveExe(ctx, it.exe, it.components)) } }
+        withContext(Dispatchers.IO) { games.forEach { ControllerConfig.attachPreset(ctx, it.id, ShortcutStore.resolveExe(ctx, it.exe, it.components, it.containerId)) } }
     }
 
     @Composable
@@ -655,7 +655,7 @@ private fun ShortcutEditorSheet(
     var detected by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(exe) {
-        detected = withContext(Dispatchers.IO) { PeInfo.arch(ShortcutStore.resolveExe(ctx, exe, initial.components)) }
+        detected = withContext(Dispatchers.IO) { PeInfo.arch(ShortcutStore.resolveExe(ctx, exe, initial.components, initial.containerId)) }
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
